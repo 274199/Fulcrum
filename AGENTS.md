@@ -1,0 +1,34 @@
+# AGENTS.md — Fulcrum
+
+Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。workspace 分为 `agent-protocol`（共享命令/事件契约）、`fulcrum-host`（全部 Host 后端）和 `fulc`（组合根与 `fulc-headless` 开发入口）；`crates/agent-tui` 在 TUI 阶段加入（ADR-0004）。当前处于后端 I0 完成、I1 待开始阶段：已有配置加载、协议 v0、最小 Host Channel 和 `fulc-headless` 冒烟入口，尚无模型调用、工具或 Agent Loop；进度见 `docs/plans/README.md`。
+
+## 事实源
+
+- 现状看代码和测试；规范看 `docs/specs/` 的有效版本和 `docs/decisions/README.md` 的已接受 ADR；执行顺序看 `docs/plans/README.md`。
+- `docs/plans/`、`docs/references/`、`docs/archive/` 及标记为 `draft`、`superseded`、`archived` 的文档不是约束。按 `docs/README.md` 只读与任务相关的章节，不要批量加载整个 `docs/`。
+- 代码与有效规范或已接受 ADR 冲突时，明确报告冲突；不要静默选边或重定义任务。
+
+## v1 硬边界（不要自行“顺手增强”）
+
+- 模型工具只有 `read`、`glob`、`grep`、`edit`、`write`、`patch`、`shell`；不新增 Todo/Web/Subagent/Skill/LSP 等工具，不支持后台 shell。
+- **没有沙箱**：`shell` 以当前用户权限执行；文件工具可访问项目根之外且不逐条确认（工作区外修改不进入 Modified Files）。只有明显高破坏性的 shell 命令需要一次确认，该规则不是安全边界；不得暗示产品具备沙箱。
+- 单 Session、纯内存运行：不提供持久化/恢复、Fork、Compact 或自动上下文摘要。仅访问配置的模型 API，无遥测。
+- API Key 优先取 `FULCRUM_API_KEY`；不得进入日志、Trace、错误信息，并从 `shell` 子进程环境移除常见模型鉴权变量。
+- 完整定义见 `docs/specs/fulcrum_product_design_v0.4.md`，改行为前只读相关章节。
+
+## 架构与实施顺序
+
+- 后端优先（ADR-0001）：先用真实模型 + 工具 + Agent Loop 打通最小闭环，并交付临时 `fulc-headless` 开发客户端；之后再全面开发 TUI。
+- Host 独占会话、Turn、队列、审批、文件追踪和 diff；Headless 与 TUI 只通过共享命令/事件接口交互，不要再写第二套 Agent Loop（ADR-0002）。
+- `agent-tui` 将只负责展示与输入，不放模型、工具、文件或 diff 逻辑。TUI 计划仍是草案，启动前基于真实 Host 协议核对；验收基线是 `docs/specs/tui_design.md`。
+
+## 构建与检查
+
+- 提交前在 workspace 根目录运行并通过：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`。
+- 聚焦测试：`cargo test -p agent-protocol`、`cargo test -p fulcrum-host`、`cargo test -p fulc`。
+- 开发客户端帮助：`cargo run -p fulc --bin fulc-headless -- --help`；运行需要配置文件与 `FULCRUM_API_KEY`，I0 仅支持 `quit`/EOF。
+
+## 文档维护
+
+- 新增或修改文档遵循 `docs/README.md` 和 `docs/templates/`（头部必须标注性质与状态）。
+- 行为变化同时更新测试与规范；重大架构/范围决定新增 ADR，并更新 `docs/decisions/README.md`，不要只留在对话里。

@@ -1,0 +1,36 @@
+# Fulcrum 示例配置。
+# 推荐通过环境变量 FULCRUM_API_KEY 提供 API Key；环境变量优先于本文件。
+# 不要提交包含真实 API Key 的配置文件。
+
+[model]
+base_url = "https://api.example.com/v1"
+api_key = ""
+model = "your-model"
+context_window = 128000
+
+[agent]
+max_iterations = 30
+
+[runtime]
+bash_path = ""                    # 留空则自动探测 Git Bash
+default_timeout_seconds = 120     # shell 未指定 timeout 时的默认值
+max_timeout_seconds = 600         # shell timeout 参数上限
+max_capture_bytes = 1048576       # 1 MiB
+max_model_output_bytes = 65536    # 64 KiB
+
+[tools]
+search_limit = 100
+search_timeout_seconds = 30
+read_max_lines = 2000
+read_max_bytes = 51200
+read_max_line_chars = 2000
+
+[ui]
+theme = "opencode"
+theme_mode = "system"
+sidebar = "auto"
+mouse = true
+animations = true
+
+# [keybinds]
+# 键位重绑定由 TUI 阶段解析和校验。

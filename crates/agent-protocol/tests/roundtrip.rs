@@ -325,6 +325,30 @@ fn only_high_frequency_deltas_are_coalescible() {
 }
 
 #[test]
+fn tool_result_text_body_round_trips() {
+    let event = HostEvent::ToolFinished {
+        session_id: session_id(),
+        turn_id: turn_id(),
+        result: ToolResultView {
+            tool_call_id: tool_call_id(),
+            tool_name: ToolName::Edit,
+            status: ToolRunStatus::Success,
+            duration_ms: 5,
+            summary: "edited src/main.rs".to_owned(),
+            stats: ToolStats::default(),
+            body: ToolResultBody::Text {
+                content: "edited src/main.rs (+1 -1 lines)".to_owned(),
+            },
+            error: None,
+        },
+    };
+    let json = serde_json::to_string(&event).expect("event should serialize");
+    let decoded: HostEvent = serde_json::from_str(&json).expect("event should deserialize");
+    assert_eq!(decoded, event);
+    assert!(json.contains("\"type\":\"text\""));
+}
+
+#[test]
 fn unimplemented_tool_result_helper_has_neutral_defaults() {
     let result = ToolResultView::empty(tool_call_id(), ToolName::Shell);
     assert_eq!(result.status, ToolRunStatus::Success);

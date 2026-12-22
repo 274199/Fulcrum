@@ -3,7 +3,7 @@
 > 性质：执行计划（plan）  
 > 状态：有效（active）  
 > 适用范围：`fulc` Host 侧后端（配置与启动、Model Client、System Prompt、工具 Runtime、Agent Loop、File Tracker、审批、命令/事件契约）  
-> 最后更新：2026-12-19  
+> 最后更新：2026-12-20  
 > 依据：[产品设计文档 v0.4](../../specs/fulcrum_product_design_v0.4.md)、[ADR-0001 后端优先](../../decisions/0001-backend-first.md)、[ADR-0002 共用 Host 接口](../../decisions/0002-shared-host-interface.md)、[ADR-0004 Workspace 分层](../../decisions/0004-workspace-crate-boundaries.md)
 
 > 本计划只描述执行安排、迭代范围与验收方式，不构成产品约束。产品行为以规范与已接受 ADR 为准。
@@ -17,7 +17,7 @@
 - 取消、超时、断流、工具失败、审批拒绝、上下文超限等异常路径不破坏历史、不残留进程、不损坏终端之外的外部状态。
 - 协议 v1、事件夹具和交接文档可让 TUI 阶段直接接入。
 
-**当前状态：** I0 已完成（2026-12-19）；下一迭代为 I1（待开始）。当前已建立 4-crate 分层中的 `agent-protocol`、`fulcrum-host`、`fulc` 三个包，`agent-tui` 在 TUI 阶段创建。
+**当前状态：** I5 基础实现已完成，完整验收仍待补；I6 控制语义实现中。`glob`、`grep`、`patch` 已接入 Tool Registry，基础集成测试通过；I5 的边界测试、patch 提交回滚验证和完整验收尚未完成。I6 已实现队列、steer、Retry 与 NewSession 的基础流转，并覆盖主要延迟竞态；Footer 汇总和部分异常序列仍待验收。其余架构与 I4 进度保持不变，`ToolOutput` 流式事件、steer/queue/retry/NewSession/Diff 等控制语义仍待后续迭代。
 
 ## 2. 总体策略
 
@@ -96,3 +96,7 @@
 |---|---|---|
 | 2026-12-19 | 初稿建立 | 按 ADR-0001 后端优先与 ADR-0002 共用 Host 接口制定执行计划 |
 | 2026-12-19 | I0 完成；workspace 调整为四 crate 分层 | 按 ADR-0004 建立 `agent-protocol`、`fulcrum-host`、`fulc`；配置、协议 v0、Host Channel 与 Headless 冒烟已通过测试 |
+| 2026-12-20 | I1 完成 | 新增 `fulcrum-host::model`：Chat Completions 流式请求、SSE 解析、Tool Call 组装、Usage、429/5xx 重试、超时与取消；设计与验证见 `docs/designs/0002-model-client.md` |
+| 2026-12-20 | I2 完成 | 新增 `fulcrum-host::tools`：Tool Registry、参数校验、输出截断与事务外取消检查，以及 `read`/`edit`/`write` 基础文件工具；设计与验证见 `docs/designs/0003-tool-registry-and-basic-file-tools.md` |
+| 2026-12-20 | I3 完成 | 新增 `shell` 工具与 `tools::shell` 运行时：Git Bash 探测/校验、`CreateProcessW` 挂起创建 + Job Object、合并管道输出、超时/取消/进程树清理、两层输出上限、环境变量隔离、破坏性规则与审批挂起接口；设计与验证见 `docs/designs/0004-shell-runtime-and-git-bash.md` |
+| 2026-12-20 | I4 完成 | 新增 `prompt`、`agent`、真实 Host Actor 与 Headless 交互：内置 System Prompt、环境段/项目约定注入、Agent Loop、历史事务、Usage 估算、工具事件、审批确认、Interrupt/Shutdown；`fulc-headless` 支持提示、流式回复、审批 y/N、Ctrl+C 中断；设计与验证见 `docs/designs/0005-agent-loop-and-headless.md` |

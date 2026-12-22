@@ -2,7 +2,7 @@
 
 > 性质：流程规范（process）  
 > 状态：有效（active）  
-> 最后更新：2026-12-19
+> 最后更新：2026-12-22
 
 计划只描述执行安排、迭代范围和验收方式，**不是产品约束**；产品行为以 `docs/specs/` 和已接受 ADR 为准。模型只读取与当前任务相关的计划章节。
 
@@ -10,7 +10,7 @@
 
 | 领域 | 计划 | 状态 | 当前进度 / 前置条件 | 最后更新 |
 |---|---|---|---|---|
-| 后端（Host） | [后端开发计划](backend/backend-development-plan.md) | 有效（active） | I0 已完成；下一迭代 I1 待开始 | 2026-12-19 |
+| 后端（Host） | [后端开发计划](backend/backend-development-plan.md) | 有效（active） | I5 验收未完；I6 控制语义实现中（steer、queue、retry、NewSession） | 2026-12-20 |
 | TUI | [TUI 开发计划（草案）](tui/tui-development-plan.md) | 草案（draft） | 未启动；后端最小闭环与真实 Host 接口稳定后核对启动 | 2026-12-19 |
 
 ## 状态约定

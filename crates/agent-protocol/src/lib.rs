@@ -528,6 +528,10 @@ pub enum ToolResultBody {
     Diff {
         files: Vec<FileDiffView>,
     },
+    /// Plain model-facing content for tools without a richer structured view yet.
+    Text {
+        content: String,
+    },
     Write {
         path: String,
         outcome: WriteOutcome,

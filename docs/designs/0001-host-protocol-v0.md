@@ -106,7 +106,8 @@
     - `read { content, line_range: Option<LineRange> }`
     - `glob { paths: Vec<String> }`
     - `grep { matches: Vec<GrepMatchView> }`，`GrepMatchView { path, line, preview }`
-    - `diff { files: Vec<FileDiffView> }`（`edit`）
+    - `diff { files: Vec<FileDiffView> }`（`edit`；I4 之前 `edit`/`write` 暂用 `text { content }`）
+    - `text { content: String }`（尚无专用富视图的工具正文，I4 Headless 与 Tool Block 可显示）
     - `write { path, outcome, lines, preview }`，`outcome`：`created` / `overwritten`
     - `patch { files: Vec<PatchFileOutcome> }`，`PatchFileOutcome { path, old_path: Option, operation, added_lines, removed_lines, diff: Option<FileDiffView> }`，`operation`：`added` / `updated` / `deleted` / `moved`
     - `shell { exit_code: Option<i32>, output, timed_out, truncated, wall_time_seconds: f64 }`

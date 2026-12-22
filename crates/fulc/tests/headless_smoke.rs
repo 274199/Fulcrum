@@ -122,21 +122,30 @@ fn exits_cleanly_on_stdin_eof() {
 }
 
 #[test]
-fn reports_that_non_quit_input_is_unavailable_in_i0() {
+fn invalid_git_bash_fails_preflight_before_ready() {
     let temp = tempfile::tempdir().expect("tempdir");
     let root = temp.path().join("project");
-    write_project_config(&root, &config_text("", 64_000));
+    let mut contents = config_text("", 64_000);
+    let missing_bash = temp
+        .path()
+        .join("missing-bash.exe")
+        .to_string_lossy()
+        .replace('\\', "/");
+    contents.push_str(&format!("\n[runtime]\nbash_path = \"{missing_bash}\"\n"));
+    write_project_config(&root, &contents);
 
     let output = run_fulc(
         &["--cwd", root.to_str().expect("utf-8 path")],
         None,
-        Some("sk-input-test-key"),
-        "hello\nquit\n",
+        Some("sk-preflight-test-key"),
+        "quit\n",
     );
     let out = stdout(&output);
-    assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert!(out.contains("host_ready"));
-    assert!(out.contains("Agent Loop lands in I4"), "stdout: {out}");
+    let err = stderr(&output);
+    assert!(!output.status.success());
+    assert!(!out.contains("host_ready"), "stdout: {out}");
+    assert!(err.contains("Git Bash preflight failed"), "stderr: {err}");
+    assert!(err.contains("not a valid Git Bash"), "stderr: {err}");
 }
 
 #[test]

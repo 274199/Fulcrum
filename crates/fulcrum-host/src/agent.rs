@@ -41,9 +41,16 @@ pub(crate) struct TurnFinished {
     pub unhandled_steers: Vec<agent_protocol::QueuedInputView>,
 }
 
-#[derive(Default)]
 pub(crate) struct SteerInbox {
     state: Mutex<(bool, Vec<agent_protocol::QueuedInputView>)>,
+}
+
+impl Default for SteerInbox {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new((true, Vec::new())),
+        }
+    }
 }
 
 impl SteerInbox {

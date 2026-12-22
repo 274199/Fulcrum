@@ -2,7 +2,7 @@
 
 > 性质：流程规范（process）  
 > 状态：有效（active）  
-> 最后更新：2026-12-20
+> 最后更新：2026-12-22
 
 `designs/` 保存协议、模块、关键实现和功能设计等技术方案。`draft` / `review` 方案仅供参考；只有 `accepted` 的方案才可作为实现约定。方案被采纳为产品基线时，把规范内容提炼到 `docs/specs/`，不要复制整篇方案。
 
@@ -18,4 +18,4 @@
 | [0004](0004-shell-runtime-and-git-bash.md) | Shell Runtime 与 Git Bash | 已接受（accepted） | `fulcrum-host::tools::shell` | 2026-12-20 |
 | [0005](0005-agent-loop-and-headless.md) | Agent Loop、Host Actor 与 Headless 纵向切片 | 已接受（accepted） | `fulcrum-host::{prompt,agent,host}`、`fulc-headless` | 2026-12-20 |
 | [0006](0006-search-and-patch-tools.md) | Search and Patch Tools | 已接受（accepted） | `fulcrum-host::tools::{glob,grep,patch}` | 2026-12-20 |
-| [0007](0007-host-control-semantics.md) | Host Control Semantics | 草案（draft） | `fulcrum-host::{host,agent}` | 2026-12-20 |
+| [0007](0007-host-control-semantics.md) | Host Control Semantics | 已接受（accepted） | `fulcrum-host::{host,agent}` | 2026-12-22 |

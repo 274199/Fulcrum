@@ -91,6 +91,158 @@ async fn glob_and_grep_respect_gitignore_and_find_text() {
 }
 
 #[tokio::test]
+async fn glob_supports_path_hidden_limit_outside_root_and_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    write_bytes(&root.join(".gitignore"), b"ignored/\n");
+    write_bytes(&root.join("src/a.rs"), b"a");
+    write_bytes(&root.join("src/b.rs"), b"b");
+    write_bytes(&root.join("src/.hidden.rs"), b"h");
+    write_bytes(&root.join("other/c.rs"), b"c");
+    write_bytes(&root.join("ignored/d.rs"), b"d");
+    write_bytes(&temp.path().join("outside/e.rs"), b"e");
+    let ctx = context(&root);
+
+    let output = success(execute(&ctx, "glob", json!({"pattern":"**/*.rs"})).await);
+    assert!(
+        output.contains("a.rs") && output.contains("b.rs") && output.contains("c.rs"),
+        "{output}"
+    );
+    assert!(!output.contains("hidden.rs"), "{output}");
+    assert!(!output.contains("d.rs"), "{output}");
+
+    let output = success(execute(&ctx, "glob", json!({"pattern":"*.rs","path":"src"})).await);
+    assert!(
+        output.contains("a.rs") && output.contains("b.rs"),
+        "{output}"
+    );
+    assert!(
+        !output.contains("c.rs") && !output.contains("hidden.rs"),
+        "{output}"
+    );
+
+    let output = success(execute(&ctx, "glob", json!({"pattern":"**/*.rs","hidden":true})).await);
+    assert!(output.contains("hidden.rs"), "{output}");
+
+    let output = success(execute(&ctx, "glob", json!({"pattern":"**/*.rs","limit":1})).await);
+    assert!(output.ends_with("[results limited]"), "{output}");
+    assert_eq!(output.lines().count(), 2, "{output}");
+
+    assert_eq!(
+        success(execute(&ctx, "glob", json!({"pattern":"*.zzz"})).await),
+        "No files found"
+    );
+
+    let output =
+        success(execute(&ctx, "glob", json!({"pattern":"*.rs","path":"../outside"})).await);
+    assert!(output.contains("e.rs"), "{output}");
+
+    let message = error(execute(&ctx, "glob", json!({"pattern":"["})).await);
+    assert!(message.contains("invalid pattern"), "{message}");
+    let message = error(execute(&ctx, "glob", json!({"pattern":"*.rs","path":"src/a.rs"})).await);
+    assert!(message.contains("not a directory"), "{message}");
+    let message = error(execute(&ctx, "glob", json!({"pattern":"*.rs","path":"missing"})).await);
+    assert!(message.contains("not a directory"), "{message}");
+}
+
+#[tokio::test]
+async fn grep_supports_literal_case_include_file_path_and_long_line_windows() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    write_bytes(
+        &root.join("src/main.rs"),
+        b"Alpha\nbeta ALPHA\nlower alpha\n",
+    );
+    write_bytes(
+        &root.join("notes.txt"),
+        b"alpha in notes\na.b literal\naxb regex\n",
+    );
+    write_bytes(&root.join("binary.bin"), b"alpha\x00hidden");
+    write_bytes(
+        &root.join("invalid.txt"),
+        &[0xff, 0xfe, b'a', b'l', b'p', b'h', b'a'],
+    );
+    let ctx = context(root);
+
+    let output = success(
+        execute(
+            &ctx,
+            "grep",
+            json!({"pattern":"a.b","literal":true,"include":"*.txt"}),
+        )
+        .await,
+    );
+    assert!(output.contains("notes.txt:2: a.b literal"), "{output}");
+    assert!(!output.contains("axb"), "{output}");
+
+    let output = success(
+        execute(
+            &ctx,
+            "grep",
+            json!({"pattern":"alpha","caseSensitive":true}),
+        )
+        .await,
+    );
+    assert!(output.contains("main.rs:3: lower alpha"), "{output}");
+    assert!(!output.contains("Alpha"), "{output}");
+    assert!(!output.contains("ALPHA"), "{output}");
+    assert!(!output.contains("binary.bin"), "{output}");
+    assert!(!output.contains("invalid.txt"), "{output}");
+
+    let output = success(execute(&ctx, "grep", json!({"pattern":"ALPHA","include":"*.rs"})).await);
+    assert!(output.contains("main.rs:2: beta ALPHA"), "{output}");
+    assert!(!output.contains("main.rs:1"), "{output}");
+    assert!(!output.contains("notes.txt"), "{output}");
+
+    let output = success(
+        execute(
+            &ctx,
+            "grep",
+            json!({"pattern":"Alpha","path":"src/main.rs"}),
+        )
+        .await,
+    );
+    assert!(output.contains("main.rs:1: Alpha"), "{output}");
+    assert!(!output.contains("main.rs:2"), "{output}");
+    assert!(!output.contains("src/main.rs"), "{output}");
+
+    let output = success(execute(&ctx, "grep", json!({"pattern":"alpha","limit":1})).await);
+    assert!(output.ends_with("[results limited]"), "{output}");
+
+    let message = error(execute(&ctx, "grep", json!({"pattern":"["})).await);
+    assert!(message.contains("invalid regular expression"), "{message}");
+    let message = error(execute(&ctx, "grep", json!({"pattern":""})).await);
+    assert!(message.contains("pattern must not be empty"), "{message}");
+    let message = error(execute(&ctx, "grep", json!({"pattern":"alpha","include":"["})).await);
+    assert!(message.contains("invalid include pattern"), "{message}");
+    let message = error(execute(&ctx, "grep", json!({"pattern":"alpha","path":"missing"})).await);
+    assert!(message.contains("does not exist"), "{message}");
+
+    let long = format!("{}needle{}", "x".repeat(700), "y".repeat(700));
+    write_bytes(&root.join("long.txt"), long.as_bytes());
+    let output =
+        success(execute(&ctx, "grep", json!({"pattern":"needle","path":"long.txt"})).await);
+    let preview = output
+        .lines()
+        .next()
+        .and_then(|line| line.split_once(": "))
+        .map(|(_, preview)| preview)
+        .expect("preview line");
+    assert!(
+        preview.chars().count() <= 400,
+        "chars={}",
+        preview.chars().count()
+    );
+    assert!(preview.contains("needle"), "{preview}");
+    assert!(
+        preview.starts_with('…') && preview.ends_with('…'),
+        "{preview}"
+    );
+}
+
+#[tokio::test]
 async fn patch_validates_and_applies_multiple_file_changes() {
     let temp = tempfile::tempdir().unwrap();
     write_bytes(&temp.path().join("a.txt"), b"before\nafter\n");
@@ -113,6 +265,120 @@ async fn patch_validates_and_applies_multiple_file_changes() {
     assert_eq!(
         fs::read_to_string(temp.path().join("b.txt")).unwrap(),
         "created\n"
+    );
+}
+
+#[tokio::test]
+async fn patch_rejects_conflicts_and_preserves_files_on_any_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write_bytes(&root.join("a.txt"), b"before\nafter\n");
+    write_bytes(&root.join("b.txt"), b"other\n");
+    write_bytes(&root.join("dup.txt"), b"dup\ndup\n");
+    let ctx = context(root);
+
+    let duplicate = "*** Begin Patch\n*** Update File: a.txt\n@@\n-before\n+one\n*** Update File: a.txt\n@@\n-after\n+two\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":duplicate})).await)
+            .contains("duplicate patch path")
+    );
+    let add_existing = "*** Begin Patch\n*** Add File: a.txt\n+new\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":add_existing})).await)
+            .contains("add target already exists")
+    );
+    let move_existing = "*** Begin Patch\n*** Update File: a.txt\n*** Move to: b.txt\n@@\n-before\n+moved\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":move_existing})).await)
+            .contains("move target already exists")
+    );
+    let syntax = "*** Begin Patch\n*** Update File: a.txt\n@@\n-before\n+changed\n";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":syntax})).await).contains("*** End Patch")
+    );
+    let invalid_hunk = "*** Begin Patch\n*** Update File: a.txt\nnot-a-header\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":invalid_hunk})).await)
+            .contains("expected @@ hunk header")
+    );
+    let ambiguous = "*** Begin Patch\n*** Update File: dup.txt\n@@\n-dup\n+changed\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":ambiguous})).await)
+            .contains("matched 2 locations")
+    );
+    let later_failure = "*** Begin Patch\n*** Update File: a.txt\n@@\n-before\n+changed\n*** Update File: b.txt\n@@\n-missing\n+value\n*** End Patch";
+    assert!(
+        error(execute(&ctx, "patch", json!({"patchText":later_failure})).await)
+            .contains("matched 0 locations")
+    );
+
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "before\nafter\n"
+    );
+    assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "other\n");
+    assert_eq!(
+        fs::read_to_string(root.join("dup.txt")).unwrap(),
+        "dup\ndup\n"
+    );
+}
+
+#[tokio::test]
+async fn patch_supports_context_hunks_moves_and_deletes() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut numbered = String::new();
+    for line in 1..=20 {
+        numbered.push_str(&format!("line {line}\n"));
+    }
+    write_bytes(&root.join("lines.txt"), numbered.as_bytes());
+    write_bytes(&root.join("a.txt"), b"a\n");
+    write_bytes(&root.join("gone.txt"), b"gone\n");
+    let ctx = context(root);
+
+    let context_hunk = "*** Begin Patch\n*** Update File: lines.txt\n@@ -10,3 +10,3 @@\n line 11\n-line 12\n+line twelve\n line 13\n*** End Patch";
+    success(execute(&ctx, "patch", json!({"patchText":context_hunk})).await);
+    let updated = fs::read_to_string(root.join("lines.txt")).unwrap();
+    assert!(
+        updated.contains("line 11\nline twelve\nline 13\n"),
+        "{updated}"
+    );
+    assert!(updated.starts_with("line 1\nline 2\n"), "{updated}");
+
+    let combined = "*** Begin Patch\n*** Update File: a.txt\n*** Move to: moved.txt\n@@\n-a\n+renamed\n*** Delete File: gone.txt\n*** Add File: new.txt\n+new\n*** End Patch";
+    let result = success(execute(&ctx, "patch", json!({"patchText":combined})).await);
+    assert!(result.contains("patched 3"), "{result}");
+    assert!(!root.join("a.txt").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("moved.txt")).unwrap(),
+        "renamed\n"
+    );
+    assert!(!root.join("gone.txt").exists());
+    assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "new\n");
+}
+
+#[tokio::test]
+async fn patch_rolls_back_moves_and_deletes_when_commit_fails() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write_bytes(&root.join("a.txt"), b"a\n");
+    write_bytes(&root.join("gone.txt"), b"gone\n");
+    write_bytes(&root.join("blocked"), b"not a directory\n");
+    let ctx = context(root);
+
+    let patch = "*** Begin Patch\n*** Update File: a.txt\n*** Move to: moved.txt\n@@\n-a\n+renamed\n*** Delete File: gone.txt\n*** Add File: blocked/new.txt\n+new\n*** End Patch";
+    let message = error(execute(&ctx, "patch", json!({"patchText":patch})).await);
+    assert!(
+        message.contains("patch commit failed and rollback was attempted"),
+        "{message}"
+    );
+    assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "a\n");
+    assert_eq!(fs::read_to_string(root.join("gone.txt")).unwrap(), "gone\n");
+    assert!(!root.join("moved.txt").exists());
+    assert!(!root.join("blocked/new.txt").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("blocked")).unwrap(),
+        "not a directory\n"
     );
 }
 
@@ -266,6 +532,11 @@ async fn cancelled_context_returns_cancelled_before_work() {
 
     let result = execute(&ctx, "read", json!({"path": "existing.txt"})).await;
     assert_eq!(result.status, ToolStatus::Cancelled);
+
+    let patch = "*** Begin Patch\n*** Update File: existing.txt\n@@\n-old\n+new\n*** End Patch";
+    let result = execute(&ctx, "patch", json!({"patchText": patch})).await;
+    assert_eq!(result.status, ToolStatus::Cancelled);
+    assert_eq!(fs::read(&existing).expect("read existing"), b"old");
 }
 
 #[tokio::test]

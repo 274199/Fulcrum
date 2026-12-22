@@ -242,7 +242,12 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         HostCommand::Interrupt { request_id: _ } => {
                             if let Some(turn) = &active {
                                 turn.cancel.cancel();
-                                pending_approval = None;
+                                if let Some(pending) = pending_approval.take() {
+                                    let _ = event_tx.send(HostEvent::ApprovalResolved {
+                                        approval_id: pending.approval_id,
+                                        decision: ApprovalDecision::Cancel,
+                                    }).await;
+                                }
                             } else {
                                 tracing::debug!("interrupt received while idle");
                             }
@@ -269,7 +274,12 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         }
                         HostCommand::Shutdown => {
                             shutdown_requested = true;
-                            pending_approval = None;
+                            if let Some(pending) = pending_approval.take() {
+                                let _ = event_tx.send(HostEvent::ApprovalResolved {
+                                    approval_id: pending.approval_id,
+                                    decision: ApprovalDecision::Cancel,
+                                }).await;
+                            }
                             if let Some(turn) = &active {
                                 turn.cancel.cancel();
                             } else {
@@ -280,7 +290,12 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                             queued_inputs.clear();
                             if let Some(turn) = &active {
                                 pending_new_session = Some(request_id);
-                                pending_approval = None;
+                                if let Some(pending) = pending_approval.take() {
+                                    let _ = event_tx.send(HostEvent::ApprovalResolved {
+                                        approval_id: pending.approval_id,
+                                        decision: ApprovalDecision::Cancel,
+                                    }).await;
+                                }
                                 turn.cancel.cancel();
                             } else {
                                 history.clear();

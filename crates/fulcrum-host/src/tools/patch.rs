@@ -210,11 +210,17 @@ pub(crate) fn execute(value: Value, ctx: &ToolContext) -> Result<String, ToolErr
                     fs::create_dir_all(parent)?;
                 }
                 let tmp = path.with_extension(format!("fulcrum-patch-{n}.tmp"));
-                fs::write(&tmp, content)?;
-                fs::rename(&tmp, path).or_else(|_| {
-                    fs::remove_file(path).ok();
-                    fs::rename(&tmp, path)
-                })?;
+                let write_result = (|| {
+                    fs::write(&tmp, content)?;
+                    fs::rename(&tmp, path).or_else(|_| {
+                        fs::remove_file(path).ok();
+                        fs::rename(&tmp, path)
+                    })
+                })();
+                if let Err(error) = write_result {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(error);
+                }
                 if let Some(source) = move_from {
                     fs::remove_file(source)?;
                 }

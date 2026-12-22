@@ -3,7 +3,7 @@
 > 性质：执行计划（plan）  
 > 状态：有效（active）  
 > 适用范围：`fulc` Host 侧后端（配置与启动、Model Client、System Prompt、工具 Runtime、Agent Loop、File Tracker、审批、命令/事件契约）  
-> 最后更新：2026-12-20  
+> 最后更新：2026-12-22  
 > 依据：[产品设计文档 v0.4](../../specs/fulcrum_product_design_v0.4.md)、[ADR-0001 后端优先](../../decisions/0001-backend-first.md)、[ADR-0002 共用 Host 接口](../../decisions/0002-shared-host-interface.md)、[ADR-0004 Workspace 分层](../../decisions/0004-workspace-crate-boundaries.md)
 
 > 本计划只描述执行安排、迭代范围与验收方式，不构成产品约束。产品行为以规范与已接受 ADR 为准。
@@ -17,7 +17,7 @@
 - 取消、超时、断流、工具失败、审批拒绝、上下文超限等异常路径不破坏历史、不残留进程、不损坏终端之外的外部状态。
 - 协议 v1、事件夹具和交接文档可让 TUI 阶段直接接入。
 
-**当前状态：** I5 基础实现已完成，完整验收仍待补；I6 控制语义实现中。`glob`、`grep`、`patch` 已接入 Tool Registry，基础集成测试通过；I5 的边界测试、patch 提交回滚验证和完整验收尚未完成。I6 已实现队列、steer、Retry 与 NewSession 的基础流转，并覆盖主要延迟竞态；Footer 汇总和部分异常序列仍待验收。其余架构与 I4 进度保持不变，`ToolOutput` 流式事件、steer/queue/retry/NewSession/Diff 等控制语义仍待后续迭代。
+**当前状态：** I0–I6 已完成（I5、I6 于 2026-12-22 完成验收）。7 个工具已全部接入 Tool Registry 与 Agent Loop；Host 已实现队列、steer、Retry、审批取消竞态与 NewSession 语义，并通过延迟 Mock 与真实 Git Bash 测试。下一迭代为 I7（File Tracker 与 Diff，待开始）；`ToolOutput` 流式事件、File Tracker/Diff 与后续安全加固仍待后续迭代。
 
 ## 2. 总体策略
 
@@ -100,3 +100,5 @@
 | 2026-12-20 | I2 完成 | 新增 `fulcrum-host::tools`：Tool Registry、参数校验、输出截断与事务外取消检查，以及 `read`/`edit`/`write` 基础文件工具；设计与验证见 `docs/designs/0003-tool-registry-and-basic-file-tools.md` |
 | 2026-12-20 | I3 完成 | 新增 `shell` 工具与 `tools::shell` 运行时：Git Bash 探测/校验、`CreateProcessW` 挂起创建 + Job Object、合并管道输出、超时/取消/进程树清理、两层输出上限、环境变量隔离、破坏性规则与审批挂起接口；设计与验证见 `docs/designs/0004-shell-runtime-and-git-bash.md` |
 | 2026-12-20 | I4 完成 | 新增 `prompt`、`agent`、真实 Host Actor 与 Headless 交互：内置 System Prompt、环境段/项目约定注入、Agent Loop、历史事务、Usage 估算、工具事件、审批确认、Interrupt/Shutdown；`fulc-headless` 支持提示、流式回复、审批 y/N、Ctrl+C 中断；设计与验证见 `docs/designs/0005-agent-loop-and-headless.md` |
+| 2026-12-22 | I5 完成 | `glob`/`grep`/`patch` 补齐边界验收：`grep` 长行窗口预览与单文件路径、`patch` 冲突/失败回滚与提交失败回滚测试；设计与验证见 `docs/designs/0006-search-and-patch-tools.md` |
+| 2026-12-22 | I6 完成 | 修复 steer inbox 默认关闭导致 steer 退化为排队的问题；补齐队列/取消/失败/Shutdown/NewSession/Retry/审批取消竞态与 Footer 数据测试；`docs/designs/0007-host-control-semantics.md` 定稿为 accepted |

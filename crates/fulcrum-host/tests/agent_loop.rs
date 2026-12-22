@@ -323,6 +323,713 @@ async fn retry_rejects_a_stale_turn_id() {
     assert!(host.shutdown().await.is_ok());
 }
 
+#[tokio::test]
+async fn multiple_queued_inputs_run_in_fifo_order() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("first", None)).set_delay(Duration::from_millis(800)))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("second", None)))
+        .up_to_n_times(1)
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("third", None)))
+        .with_priority(3)
+        .mount(&server)
+        .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 4, 128_000)).await;
+    submit(&host, "first prompt").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::TurnStarted { .. })
+    })
+    .await;
+
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-q1"),
+        text: "queued one".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue first");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 1 && items[0].text == "queued one"),
+    )
+    .await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-q2"),
+        text: "queued two".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue second");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 2 && items[1].text == "queued two"),
+    )
+    .await;
+
+    wait_for_completed(&mut host, &mut events).await;
+    wait_for_completed(&mut host, &mut events).await;
+    wait_for_completed(&mut host, &mut events).await;
+
+    let accepted: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            HostEvent::InputAccepted {
+                request_id,
+                mode: SubmitMode::Queue,
+            } => Some(request_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(accepted, vec!["req-q1", "req-q2"]);
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 3);
+    for (body, expected) in bodies[1..].iter().zip(["queued one", "queued two"]) {
+        let last_user = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|message| message["role"] == "user")
+            .unwrap();
+        assert_eq!(last_user["content"], expected);
+    }
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn interrupt_cancels_active_turn_but_keeps_queued_inputs() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![
+            tool_call_sse(
+                "",
+                &[(
+                    "call_sleep",
+                    "shell",
+                    "{\"command\":\"sleep 10\",\"timeout\":20000}",
+                )],
+            ),
+            text_sse("queued answer", None),
+        ],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "first").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(
+            event,
+            HostEvent::ToolCallStarted {
+                tool_name: ToolName::Shell,
+                ..
+            }
+        )
+    })
+    .await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-queued"),
+        text: "queued after interrupt".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue input");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 1),
+    )
+    .await;
+    host.send(HostCommand::Interrupt {
+        request_id: RequestId::from("interrupt-1"),
+    })
+    .await
+    .expect("interrupt");
+
+    let first = wait_for_completed(&mut host, &mut events).await;
+    assert!(matches!(
+        first,
+        HostEvent::Completed {
+            status: CompletionStatus::Cancelled,
+            ..
+        }
+    ));
+    let second = wait_for_completed(&mut host, &mut events).await;
+    assert!(matches!(
+        second,
+        HostEvent::Completed {
+            status: CompletionStatus::Completed,
+            ..
+        }
+    ));
+    let turn_starts = events
+        .iter()
+        .filter(|event| matches!(event, HostEvent::TurnStarted { .. }))
+        .count();
+    assert_eq!(turn_starts, 2);
+
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 2);
+    let users: Vec<&str> = bodies[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    assert_eq!(users, vec!["first", "queued after interrupt"]);
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn failed_turn_still_runs_queued_input() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .set_body_string("temporary failure")
+                .set_delay(Duration::from_millis(500)),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("recovered", None)))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 4, 128_000)).await;
+    submit(&host, "first").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::TurnStarted { .. })
+    })
+    .await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-queued"),
+        text: "queued after failure".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue input");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 1),
+    )
+    .await;
+
+    let first = wait_for_completed(&mut host, &mut events).await;
+    assert!(matches!(
+        first,
+        HostEvent::Completed {
+            status: CompletionStatus::Failed,
+            ..
+        }
+    ));
+    let second = wait_for_completed(&mut host, &mut events).await;
+    assert!(matches!(
+        second,
+        HostEvent::Completed {
+            status: CompletionStatus::Completed,
+            ..
+        }
+    ));
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 2);
+    let last_user = bodies[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|message| message["role"] == "user")
+        .unwrap();
+    assert_eq!(last_user["content"], "queued after failure");
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn shutdown_cancels_active_turn_and_drops_queued_inputs() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![tool_call_sse(
+            "",
+            &[(
+                "call_sleep",
+                "shell",
+                "{\"command\":\"sleep 10\",\"timeout\":20000}",
+            )],
+        )],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "first").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(
+            event,
+            HostEvent::ToolCallStarted {
+                tool_name: ToolName::Shell,
+                ..
+            }
+        )
+    })
+    .await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-queued"),
+        text: "queued before shutdown".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue input");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 1),
+    )
+    .await;
+    host.send(HostCommand::Shutdown)
+        .await
+        .expect("shutdown command");
+
+    while let Some(event) = tokio::time::timeout(EVENT_TIMEOUT, host.recv())
+        .await
+        .expect("host should stop promptly")
+    {
+        events.push(event);
+    }
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::Completed {
+            status: CompletionStatus::Cancelled,
+            ..
+        }
+    )));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, HostEvent::TurnStarted { .. }))
+            .count(),
+        1,
+        "queued input must not start after shutdown"
+    );
+    assert_eq!(request_bodies(&server).await.len(), 1);
+    assert!(host.wait().await.is_ok());
+}
+
+#[tokio::test]
+async fn new_session_cancels_active_turn_clears_queue_and_history() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![
+            tool_call_sse(
+                "",
+                &[(
+                    "call_sleep",
+                    "shell",
+                    "{\"command\":\"sleep 10\",\"timeout\":20000}",
+                )],
+            ),
+            text_sse("fresh answer", None),
+        ],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "old prompt").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(
+            event,
+            HostEvent::ToolCallStarted {
+                tool_name: ToolName::Shell,
+                ..
+            }
+        )
+    })
+    .await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-queued"),
+        text: "queued before reset".to_owned(),
+        mode: SubmitMode::Queue,
+    })
+    .await
+    .expect("queue input");
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.len() == 1),
+    )
+    .await;
+    host.send(HostCommand::NewSession {
+        request_id: RequestId::from("req-reset"),
+    })
+    .await
+    .expect("new session");
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::SessionReset { request_id } if request_id.as_str() == "req-reset")
+    })
+    .await;
+    wait_for(
+        &mut host,
+        &mut events,
+        |event| matches!(event, HostEvent::QueuedInputsUpdated { items } if items.is_empty()),
+    )
+    .await;
+
+    let cancelled_index = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                HostEvent::Completed {
+                    status: CompletionStatus::Cancelled,
+                    ..
+                }
+            )
+        })
+        .expect("cancelled turn completion");
+    let reset_index = events
+        .iter()
+        .position(|event| matches!(event, HostEvent::SessionReset { .. }))
+        .expect("session reset");
+    assert!(
+        cancelled_index < reset_index,
+        "SessionReset must follow cancelled turn completion"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, HostEvent::TurnStarted { .. }))
+            .count(),
+        1,
+        "queued input must be dropped by NewSession"
+    );
+
+    submit(&host, "fresh prompt").await;
+    let mut fresh_events = Vec::new();
+    wait_for_completed(&mut host, &mut fresh_events).await;
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 2);
+    let users: Vec<&str> = bodies[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    assert_eq!(users, vec!["fresh prompt"]);
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn retry_without_user_input_is_rejected() {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 4, 128_000)).await;
+    let mut events = Vec::new();
+    host.send(HostCommand::Retry {
+        request_id: RequestId::from("req-retry-empty"),
+        turn_id: None,
+    })
+    .await
+    .expect("retry");
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::Error { error } if error.message.contains("no user input to retry"))
+    })
+    .await;
+    assert_eq!(request_bodies(&server).await.len(), 0);
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn retry_while_turn_is_running_is_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("first", None)).set_delay(Duration::from_millis(500)))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 4, 128_000)).await;
+    submit(&host, "first").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::TurnStarted { .. })
+    })
+    .await;
+    host.send(HostCommand::Retry {
+        request_id: RequestId::from("req-retry-active"),
+        turn_id: None,
+    })
+    .await
+    .expect("retry");
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::Error { error } if error.message.contains("cannot retry while a turn is running"))
+    })
+    .await;
+    wait_for_completed(&mut host, &mut events).await;
+    assert_eq!(request_bodies(&server).await.len(), 1);
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn steer_during_tool_execution_is_injected_in_order() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![
+            tool_call_sse(
+                "",
+                &[(
+                    "call_sleep",
+                    "shell",
+                    "{\"command\":\"sleep 2\",\"timeout\":5000}",
+                )],
+            ),
+            text_sse("done", None),
+        ],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "original prompt").await;
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(
+            event,
+            HostEvent::ToolCallStarted {
+                tool_name: ToolName::Shell,
+                ..
+            }
+        )
+    })
+    .await;
+    for (request_id, text) in [("req-s1", "first steer"), ("req-s2", "second steer")] {
+        host.send(HostCommand::SubmitInput {
+            request_id: RequestId::from(request_id),
+            text: text.to_owned(),
+            mode: SubmitMode::SendOrSteer,
+        })
+        .await
+        .expect("steer");
+        wait_for(&mut host, &mut events, |event| {
+            matches!(event, HostEvent::InputAccepted { request_id: id, .. } if id.as_str() == request_id)
+        })
+        .await;
+    }
+    wait_for_completed(&mut host, &mut events).await;
+
+    let bodies = request_bodies(&server).await;
+    assert_eq!(bodies.len(), 2);
+    let messages = bodies[1]["messages"].as_array().unwrap();
+    let roles: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .collect();
+    assert_eq!(
+        roles,
+        vec!["system", "user", "assistant", "tool", "user", "user"]
+    );
+    let users: Vec<&str> = messages
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    assert_eq!(
+        users,
+        vec!["original prompt", "first steer", "second steer"]
+    );
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn interrupt_during_approval_resolves_cancel_and_cancels_turn() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![tool_call_sse(
+            "",
+            &[(
+                "call_force",
+                "shell",
+                "{\"command\":\"git push --force\",\"timeout\":5000}",
+            )],
+        )],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "force push").await;
+    let mut events = Vec::new();
+    let approval_id = match wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::ApprovalRequested { .. })
+    })
+    .await
+    {
+        HostEvent::ApprovalRequested { request } => request.approval_id,
+        other => panic!("unexpected event: {other:?}"),
+    };
+    host.send(HostCommand::Interrupt {
+        request_id: RequestId::from("interrupt-approval"),
+    })
+    .await
+    .expect("interrupt");
+    let completed = wait_for_completed(&mut host, &mut events).await;
+    assert!(matches!(
+        completed,
+        HostEvent::Completed {
+            status: CompletionStatus::Cancelled,
+            ..
+        }
+    ));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::ApprovalResolved {
+            approval_id: id,
+            decision: ApprovalDecision::Cancel
+        } if *id == approval_id
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::ToolFinished { result, .. }
+            if result.tool_name == ToolName::Shell
+                && (result.status == ToolRunStatus::Cancelled
+                    || result.error.as_deref() == Some("permission denied by user"))
+    )));
+    assert_eq!(request_bodies(&server).await.len(), 1);
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn shutdown_during_approval_resolves_cancel_and_exits() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![tool_call_sse(
+            "",
+            &[(
+                "call_force",
+                "shell",
+                "{\"command\":\"git push --force\",\"timeout\":5000}",
+            )],
+        )],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "force push").await;
+    let mut events = Vec::new();
+    let approval_id = match wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::ApprovalRequested { .. })
+    })
+    .await
+    {
+        HostEvent::ApprovalRequested { request } => request.approval_id,
+        other => panic!("unexpected event: {other:?}"),
+    };
+    host.send(HostCommand::Shutdown)
+        .await
+        .expect("shutdown command");
+    while let Some(event) = tokio::time::timeout(EVENT_TIMEOUT, host.recv())
+        .await
+        .expect("host should stop promptly")
+    {
+        events.push(event);
+    }
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::ApprovalResolved {
+            approval_id: id,
+            decision: ApprovalDecision::Cancel
+        } if *id == approval_id
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::Completed {
+            status: CompletionStatus::Cancelled,
+            ..
+        }
+    )));
+    assert!(host.wait().await.is_ok());
+}
+
+#[tokio::test]
+async fn new_session_during_approval_resolves_cancel_and_resets() {
+    let server = MockServer::start().await;
+    mount_sse_script(
+        &server,
+        vec![tool_call_sse(
+            "",
+            &[(
+                "call_force",
+                "shell",
+                "{\"command\":\"git push --force\",\"timeout\":5000}",
+            )],
+        )],
+    )
+    .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+    submit(&host, "force push").await;
+    let mut events = Vec::new();
+    let approval_id = match wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::ApprovalRequested { .. })
+    })
+    .await
+    {
+        HostEvent::ApprovalRequested { request } => request.approval_id,
+        other => panic!("unexpected event: {other:?}"),
+    };
+    host.send(HostCommand::NewSession {
+        request_id: RequestId::from("req-reset-approval"),
+    })
+    .await
+    .expect("new session");
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::SessionReset { request_id } if request_id.as_str() == "req-reset-approval")
+    })
+    .await;
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::ApprovalResolved {
+            approval_id: id,
+            decision: ApprovalDecision::Cancel
+        } if *id == approval_id
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::Completed {
+            status: CompletionStatus::Cancelled,
+            ..
+        }
+    )));
+    assert!(host.shutdown().await.is_ok());
+}
+
 fn event_kinds(events: &[HostEvent]) -> Vec<&'static str> {
     events.iter().map(HostEvent::kind).collect()
 }
@@ -464,8 +1171,10 @@ async fn text_turn_emits_events_and_reported_context() {
         &events[6],
         HostEvent::AssistantFinished {
             reason: AssistantFinishReason::Completed,
+            duration_ms: _,
+            tokens_per_second: Some(tps),
             ..
-        }
+        } if *tps > 0.0
     ));
     assert!(matches!(
         completed,
@@ -525,6 +1234,14 @@ async fn missing_usage_emits_estimated_context_without_percentage() {
     assert!(context.tokens > 0);
     assert_eq!(context.used_percent, None);
     assert_eq!(context.cached_tokens, None);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::AssistantFinished {
+            reason: AssistantFinishReason::Completed,
+            tokens_per_second: None,
+            ..
+        }
+    )));
     assert!(host.shutdown().await.is_ok());
 }
 
@@ -790,6 +1507,7 @@ async fn cancellation_during_shell_discards_incomplete_round_and_keeps_history_l
         event,
         HostEvent::AssistantFinished {
             reason: AssistantFinishReason::Interrupted,
+            tokens_per_second: None,
             ..
         }
     )));

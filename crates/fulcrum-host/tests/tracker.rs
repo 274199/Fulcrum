@@ -348,6 +348,24 @@ fn plain_tracker_tracks_changes_ignores_mtime_only_and_resets() {
     ));
 }
 
+#[test]
+fn plain_tracker_handles_deleted_project_root_without_crashing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("project");
+    write_file(&root, "a.txt", b"one\ntwo\n");
+    let mut tracker = FileTracker::new(&root).expect("tracker");
+    fs::remove_dir_all(&root).expect("delete project root");
+    let changes = tracker.refresh().expect("refresh").expect("changes");
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].path, "a.txt");
+    assert_eq!(changes[0].status, FileChangeStatus::Deleted);
+    let diff = tracker
+        .diff(DiffScope::SessionBaseline, Some("a.txt"))
+        .expect("deleted diff");
+    assert_eq!(diff.status, FileChangeStatus::Deleted);
+    assert_eq!(diff.removed_lines, 2);
+}
+
 fn tools_config() -> ToolsConfig {
     ToolsConfig {
         search_limit: 100,
@@ -486,6 +504,71 @@ async fn wait_for(
             return event;
         }
     }
+}
+
+#[tokio::test]
+async fn host_reports_tracker_failure_and_stays_responsive_when_project_is_deleted() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("first")).set_delay(Duration::from_millis(500)))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ENDPOINT))
+        .respond_with(sse_response(text_sse("second")))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("repo");
+    init_repo(&root);
+    write_file(&root, "a.txt", b"a\n");
+    commit_all(&root, "initial");
+    let mut host = start_host(settings(&server, &root)).await;
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-1"),
+        text: "first".to_owned(),
+        mode: SubmitMode::SendOrSteer,
+    })
+    .await
+    .expect("submit");
+    let mut events = Vec::new();
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::TurnStarted { .. })
+    })
+    .await;
+    fs::remove_dir_all(&root).expect("delete project root");
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::Completed { .. })
+    })
+    .await;
+    wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::Error { error } if error.message.contains("file tracker refresh failed"))
+    })
+    .await;
+
+    host.send(HostCommand::SubmitInput {
+        request_id: RequestId::from("req-2"),
+        text: "second".to_owned(),
+        mode: SubmitMode::SendOrSteer,
+    })
+    .await
+    .expect("submit second");
+    let completed = wait_for(&mut host, &mut events, |event| {
+        matches!(event, HostEvent::Completed { .. })
+    })
+    .await;
+    assert!(matches!(
+        completed,
+        HostEvent::Completed {
+            status: CompletionStatus::Completed,
+            ..
+        }
+    ));
+    assert!(host.shutdown().await.is_ok());
 }
 
 #[tokio::test]

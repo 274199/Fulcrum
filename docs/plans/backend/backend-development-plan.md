@@ -17,7 +17,7 @@
 - 取消、超时、断流、工具失败、审批拒绝、上下文超限等异常路径不破坏历史、不残留进程、不损坏终端之外的外部状态。
 - 协议 v1、事件夹具和交接文档可让 TUI 阶段直接接入。
 
-**当前状态：** I0–I7 已完成（I7 于 2026-12-22 完成验收）。7 个工具、控制语义、File Tracker 与结构化 Diff 服务均已接入 Host；Git 项目使用隔离临时 index/对象目录，非 Git 项目使用元数据快照与内容哈希；Host 按 200ms 防抖发送 `FileChangesUpdated` 并处理 `RequestDiff`。下一迭代为 I8（安全、可观察性与启动加固，待开始）；`ToolOutput` 流式事件与 I8/I9 剩余工作仍待后续迭代。
+**当前状态：** I0–I8 已完成（I8 于 2026-12-22 完成验收）。后端已具备文件日志（5 MiB × 3 滚动）、日志/错误脱敏、启动预检与异常路径加固、无沙箱安全边界 README 与配置示例；7 个工具、控制语义、File Tracker 与 Diff 服务稳定。下一迭代为 I9（端到端验收与 TUI 交接，待开始）；`ToolOutput` 流式事件与协议 v1 冻结等仍待 I9 处理。
 
 ## 2. 总体策略
 
@@ -103,3 +103,4 @@
 | 2026-12-22 | I5 完成 | `glob`/`grep`/`patch` 补齐边界验收：`grep` 长行窗口预览与单文件路径、`patch` 冲突/失败回滚与提交失败回滚测试；设计与验证见 `docs/designs/0006-search-and-patch-tools.md` |
 | 2026-12-22 | I6 完成 | 修复 steer inbox 默认关闭导致 steer 退化为排队的问题；补齐队列/取消/失败/Shutdown/NewSession/Retry/审批取消竞态与 Footer 数据测试；`docs/designs/0007-host-control-semantics.md` 定稿为 accepted |
 | 2026-12-22 | I7 完成 | 新增 `fulcrum-host::tracker`：Git 临时 index/隔离对象基线、非 Git 元数据快照与哈希确认、过滤/二进制/大文件摘要、结构化 Diff；Host 接入 200ms 防抖刷新、`FileChangesUpdated`、`RequestDiff` 与 NewSession 重置；设计与验证见 `docs/designs/0008-file-tracker-and-diff.md` |
+| 2026-12-22 | I8 完成 | 新增 `fulc::logging` 文件日志与 5 MiB × 3 滚动、日志边界脱敏与全路径脱敏测试；Host 对 tracker/基线失败发送明确错误且保持响应；补充写入失败与重复取消压力测试；新增根目录 `README.md` 安全边界声明与 `config.example.toml` 注释；设计与验证见 `docs/designs/0009-security-observability-and-startup-hardening.md` |

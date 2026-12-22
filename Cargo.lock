@@ -261,6 +261,7 @@ version = "0.1.0"
 dependencies = [
  "agent-protocol",
  "anyhow",
+ "directories",
  "fulcrum-host",
  "tempfile",
  "thiserror",

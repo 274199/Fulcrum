@@ -3,7 +3,7 @@
 > 性质：技术方案（design）  
 > 状态：已接受（accepted）  
 > 编号：0004  
-> 最后更新：2026-12-20  
+> 最后更新：2026-12-22  
 > 关联：[产品设计文档 §6.2、§7.2–§7.4、§16.2–§16.3](../specs/fulcrum_product_design_v0.4.md)、[ADR-0002](../decisions/0002-shared-host-interface.md)、[后端开发计划](../plans/backend/backend-development-plan.md)
 
 本文档记录 I3 落地的 `shell` 工具、Git Bash 探测、Windows Job Object 进程管理、输出采集、环境变量隔离与破坏性命令审批挂起接口。Agent Loop 与 Host 审批事件接线在 I4 完成。
@@ -129,7 +129,7 @@
 ## 8. 验证
 
 - 单元测试（`tools::shell` 内）：Git Bash 发现优先级、显式路径失败不回退、System32 占位排除、自动候选跳过与错误汇总、真实 Git Bash 发现与校验、破坏性规则正反例（含引号、sudo、管道、项目根匹配）、Windows 参数引用、环境块排序/双 null、API Key 过滤逻辑，以及真实子进程环境变量隔离测试（使用最小受控环境，不打印宿主真实环境）。
-- 集成测试（`crates/fulcrum-host/tests/shell.rs`，18 个）：简单命令与 JSON 结构；workdir 缺省/相对/绝对/根外；stdout/stderr 合并顺序与非零退出码；Unicode、空格路径与引号；stdin EOF 不挂起；超时与子进程树终止（延迟写文件验证无残留）；超时默认值与上限截断标记；运行中取消；大输出模型上限截断与 JSON 总长限制；采集上限丢弃但持续排空；无效 workdir / 无效 Git Bash 的结构化错误；非法参数；无处理器/拒绝/确认三种审批路径；安全命令不触发审批；等待审批期间取消不执行。
+- 集成测试（`crates/fulcrum-host/tests/shell.rs`，19 个）：简单命令与 JSON 结构；workdir 缺省/相对/绝对/根外；stdout/stderr 合并顺序与非零退出码；Unicode、空格路径与引号；stdin EOF 不挂起；超时与子进程树终止（延迟写文件验证无残留）；超时默认值与上限截断标记；运行中取消与重复取消压力回归（无残留子进程）；大输出模型上限截断与 JSON 总长限制；采集上限丢弃但持续排空；无效 workdir / 无效 Git Bash 的结构化错误；非法参数；无处理器/拒绝/确认三种审批路径；安全命令不触发审批；等待审批期间取消不执行。
 
 ## 9. 当前限制与后续
 

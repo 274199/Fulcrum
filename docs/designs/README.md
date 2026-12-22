@@ -20,3 +20,4 @@
 | [0006](0006-search-and-patch-tools.md) | Search and Patch Tools | 已接受（accepted） | `fulcrum-host::tools::{glob,grep,patch}` | 2026-12-20 |
 | [0007](0007-host-control-semantics.md) | Host Control Semantics | 已接受（accepted） | `fulcrum-host::{host,agent}` | 2026-12-22 |
 | [0008](0008-file-tracker-and-diff.md) | File Tracker 与 Diff 服务 | 已接受（accepted） | `fulcrum-host::tracker`、`fulcrum-host::host` | 2026-12-22 |
+| [0009](0009-security-observability-and-startup-hardening.md) | 安全、可观察性与启动加固 | 已接受（accepted） | `fulc::logging`、`fulcrum-host::{redact,host}` | 2026-12-22 |

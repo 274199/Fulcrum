@@ -377,6 +377,7 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
                     .await;
             }
 
+            tracing::info!(tool = %tool_call.name, "tool started");
             let started = Instant::now();
             let result = match parsed_args {
                 Ok(arguments) => match protocol_name {
@@ -404,6 +405,12 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
                 Err(message) => ToolResult::error(message),
             };
             let tool_duration = started.elapsed();
+            tracing::info!(
+                tool = %tool_call.name,
+                status = ?result.status,
+                duration_ms = tool_duration.as_millis() as u64,
+                "tool finished"
+            );
             let _ = tracker_tx.try_send(());
 
             if cancel.is_cancelled() || result.status == ToolStatus::Cancelled {

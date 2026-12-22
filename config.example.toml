@@ -1,10 +1,12 @@
 # Fulcrum 示例配置。
 # 推荐通过环境变量 FULCRUM_API_KEY 提供 API Key；环境变量优先于本文件。
-# 不要提交包含真实 API Key 的配置文件。
+# 安全提示：Fulcrum 没有沙箱。shell 以当前用户权限执行，文件工具可访问项目根之外路径；
+# 仅 shell 明显高破坏性命令会请求一次确认（启发式，不是安全边界）。
+# 如果在此文件写入真实 API Key，模型可能通过 shell 或 read 工具读取该文件，请勿提交真实密钥。
 
 [model]
 base_url = "https://api.example.com/v1"
-api_key = ""
+api_key = ""                      # 推荐留空并使用 FULCRUM_API_KEY
 model = "your-model"
 context_window = 128000
 
@@ -31,6 +33,10 @@ theme_mode = "system"
 sidebar = "auto"
 mouse = true
 animations = true
+
+# 日志默认写入用户状态目录（Windows: %LOCALAPPDATA%\fulcrum\fulcrum.log，
+# Unix: ~/.local/state/fulcrum/fulcrum.log），单文件 5 MB、保留 3 个滚动备份；
+# 默认 info 级别不记录完整对话与命令输出，日志写入前会脱敏密钥与 Authorization。
 
 # [keybinds]
 # 键位重绑定由 TUI 阶段解析和校验。

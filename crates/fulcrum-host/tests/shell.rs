@@ -346,6 +346,46 @@ async fn cancel_terminates_running_command_promptly() {
 }
 
 #[tokio::test]
+async fn repeated_cancellation_leaves_no_lingering_child_processes() {
+    for iteration in 0..3 {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let runtime = runtime_config();
+        let cancel = CancellationToken::new();
+        let ctx = context_with_cancel(temp.path(), &runtime, cancel.clone());
+        let cancel_later = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            cancel_later.cancel();
+        });
+        let started = Instant::now();
+        let result = run(
+            &ctx,
+            json!({
+                "command": "sleep 0.7; echo late > late.txt",
+                "timeout": 10_000
+            }),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "iteration {iteration} elapsed={elapsed:?}"
+        );
+        assert_eq!(
+            result.status,
+            ToolStatus::Cancelled,
+            "iteration {iteration}: {}",
+            result.content
+        );
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(
+            !temp.path().join("late.txt").exists(),
+            "iteration {iteration}: cancelled process tree kept running"
+        );
+    }
+}
+
+#[tokio::test]
 async fn large_output_is_drained_and_truncated_to_the_model_limit() {
     let temp = tempfile::tempdir().expect("tempdir");
     let mut runtime = runtime_config();

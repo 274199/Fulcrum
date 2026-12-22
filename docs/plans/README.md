@@ -10,7 +10,7 @@
 
 | 领域 | 计划 | 状态 | 当前进度 / 前置条件 | 最后更新 |
 |---|---|---|---|---|
-| 后端（Host） | [后端开发计划](backend/backend-development-plan.md) | 有效（active） | I0–I7 已完成；下一迭代 I8（安全、可观察性与启动加固）待开始 | 2026-12-22 |
+| 后端（Host） | [后端开发计划](backend/backend-development-plan.md) | 有效（active） | I0–I8 已完成；下一迭代 I9（端到端验收与 TUI 交接）待开始 | 2026-12-22 |
 | TUI | [TUI 开发计划（草案）](tui/tui-development-plan.md) | 草案（draft） | 未启动；后端最小闭环与真实 Host 接口稳定后核对启动 | 2026-12-19 |
 
 ## 状态约定

@@ -138,24 +138,34 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
     let mut session_id = SessionId::from("session-1");
 
     let task = tokio::spawn(async move {
-        let tracker =
+        let (tracker, tracker_baseline_error) =
             match tokio::task::spawn_blocking(move || FileTracker::new(&tracker_root)).await {
-                Ok(Ok(tracker)) => Some(Arc::new(Mutex::new(tracker))),
+                Ok(Ok(tracker)) => (Some(Arc::new(Mutex::new(tracker))), None),
                 Ok(Err(error)) => {
                     tracing::warn!(%error, "file tracker baseline unavailable");
-                    None
+                    (
+                        None,
+                        Some(format!("file tracker baseline unavailable: {error}")),
+                    )
                 }
                 Err(error) => {
                     tracing::warn!(%error, "file tracker baseline task failed");
-                    None
+                    (
+                        None,
+                        Some(format!("file tracker baseline task failed: {error}")),
+                    )
                 }
             };
+        tracing::info!(version = %info.version, model = %info.model, "host ready");
         if event_tx
             .send(HostEvent::HostReady { host: info })
             .await
             .is_err()
         {
             return;
+        }
+        if let Some(message) = tracker_baseline_error {
+            let _ = event_tx.send(tracker_error_event(message)).await;
         }
 
         let mut history: Vec<ChatMessage> = Vec::new();
@@ -170,6 +180,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
         let mut pending_new_session: Option<agent_protocol::RequestId> = None;
         let mut tracker_deadline: Option<tokio::time::Instant> = None;
         let mut emitted_changes: Vec<FileChangeView> = Vec::new();
+        let mut last_tracker_error: Option<String> = None;
 
         loop {
             tokio::select! {
@@ -227,9 +238,10 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 }).await;
                             }
 
-                            begin_turn_tracker(&tracker).await;
+                            begin_turn_tracker(&tracker, &event_tx).await;
                             next_turn += 1;
                             let turn_id = TurnId::new(format!("turn-{next_turn}"));
+                            tracing::info!(turn = %turn_id, "turn started");
                             history.push(ChatMessage::user(text));
                             let _ = event_tx.send(HostEvent::TurnStarted {
                                 session_id: session_id.clone(),
@@ -277,6 +289,11 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         HostCommand::ResolveApproval { approval_id, decision } => {
                             if let Some(pending) = pending_approval.take() {
                                 if pending.approval_id == approval_id {
+                                    tracing::info!(
+                                        approval = %approval_id,
+                                        decision = ?decision,
+                                        "approval resolved"
+                                    );
                                     let _ = event_tx.send(HostEvent::ApprovalResolved {
                                         approval_id: approval_id.clone(),
                                         decision,
@@ -323,7 +340,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 history.clear();
                                 title = None;
                                 tracker_deadline = None;
-                                reset_tracker(&tracker).await;
+                                reset_tracker(&tracker, &event_tx).await;
                                 session_number += 1;
                                 session_id = SessionId::new(format!("session-{session_number}"));
                                 let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
@@ -346,7 +363,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                             if let Some(user_index) = history.iter().rposition(|m| m.is_user()) {
                                 // Retrying leaves the existing user message in history and replays it.
                                 let _ = event_tx.send(HostEvent::InputAccepted { request_id, mode: SubmitMode::SendOrSteer }).await;
-                                begin_turn_tracker(&tracker).await;
+                                begin_turn_tracker(&tracker, &event_tx).await;
                                 next_turn += 1;
                                 let turn_id = TurnId::new(format!("turn-{next_turn}"));
                                 let _ = event_tx.send(HostEvent::TurnStarted { session_id: session_id.clone(), turn_id: turn_id.clone() }).await;
@@ -412,6 +429,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                     }
                     let approval_id = ApprovalId::new(format!("approval-{}", next_approval + 1));
                     next_approval += 1;
+                    tracing::info!(approval = %approval_id, "approval requested");
                     let event = HostEvent::ApprovalRequested {
                         request: ApprovalRequestView {
                             approval_id: approval_id.clone(),
@@ -429,7 +447,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                     });
                 }
                 Some(done) = done_rx.recv() => {
-                    tracing::debug!(turn = %done.turn_id, status = ?done.status, "turn finished");
+                    tracing::info!(turn = %done.turn_id, status = ?done.status, "turn finished");
                     last_finished_turn = Some(done.turn_id.clone());
                     history = done.history;
                     for item in done.unhandled_steers.into_iter().rev() { queued_inputs.push_front(item); }
@@ -440,7 +458,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                     }
                     if let Some(request_id) = pending_new_session.take() {
                         history.clear(); title = None; queued_inputs.clear(); tracker_deadline = None;
-                        reset_tracker(&tracker).await;
+                        reset_tracker(&tracker, &event_tx).await;
                         session_number += 1;
                         session_id = SessionId::new(format!("session-{session_number}"));
                         let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
@@ -453,9 +471,10 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: queued_inputs.iter().cloned().collect() }).await;
                         let _ = event_tx.send(HostEvent::InputAccepted { request_id: queued.request_id, mode: SubmitMode::Queue }).await;
                         if title.is_none() { let derived = derive_title(&queued.text); title = Some(derived.clone()); let _ = event_tx.send(HostEvent::SessionTitleUpdated { title: SessionTitleView { text: Some(derived), status: SessionTitleStatus::Ready } }).await; }
-                        begin_turn_tracker(&tracker).await;
+                        begin_turn_tracker(&tracker, &event_tx).await;
                         next_turn += 1;
                         let turn_id = TurnId::new(format!("turn-{next_turn}"));
+                        tracing::info!(turn = %turn_id, "turn started");
                         history.push(ChatMessage::user(queued.text));
                         let _ = event_tx.send(HostEvent::TurnStarted { session_id: session_id.clone(), turn_id: turn_id.clone() }).await;
                         let cancel = CancellationToken::new(); let steer_inbox = Arc::new(SteerInbox::default()); active = Some(ActiveTurn { turn_id: turn_id.clone(), cancel: cancel.clone(), steer_inbox: steer_inbox.clone() });
@@ -480,12 +499,29 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         }).await;
                         match result {
                             Ok(Ok(Some(files))) => {
+                                last_tracker_error = None;
                                 emitted_changes = files.clone();
                                 let _ = event_tx.send(HostEvent::FileChangesUpdated { files }).await;
                             }
-                            Ok(Ok(None)) => {}
-                            Ok(Err(error)) => tracing::warn!(%error, "file tracker refresh failed"),
-                            Err(error) => tracing::warn!(%error, "file tracker refresh task failed"),
+                            Ok(Ok(None)) => {
+                                last_tracker_error = None;
+                            }
+                            Ok(Err(error)) => {
+                                tracing::warn!(%error, "file tracker refresh failed");
+                                let message = format!("file tracker refresh failed: {error}");
+                                if last_tracker_error.as_deref() != Some(message.as_str()) {
+                                    last_tracker_error = Some(message.clone());
+                                    let _ = event_tx.send(tracker_error_event(message)).await;
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "file tracker refresh task failed");
+                                let message = format!("file tracker refresh task failed: {error}");
+                                if last_tracker_error.as_deref() != Some(message.as_str()) {
+                                    last_tracker_error = Some(message.clone());
+                                    let _ = event_tx.send(tracker_error_event(message)).await;
+                                }
+                            }
                         }
                     }
                 }
@@ -500,7 +536,21 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
     }
 }
 
-async fn begin_turn_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
+fn tracker_error_event(message: impl Into<String>) -> HostEvent {
+    HostEvent::Error {
+        error: HostErrorView {
+            category: ErrorCategory::Internal,
+            message: message.into(),
+            retryable: false,
+            details: None,
+        },
+    }
+}
+
+async fn begin_turn_tracker(
+    tracker: &Option<Arc<Mutex<FileTracker>>>,
+    event_tx: &mpsc::Sender<HostEvent>,
+) {
     let Some(tracker) = tracker.clone() else {
         return;
     };
@@ -513,12 +563,29 @@ async fn begin_turn_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
     .await;
     match result {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::warn!(%error, "file tracker begin_turn failed"),
-        Err(error) => tracing::warn!(%error, "file tracker begin_turn task failed"),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "file tracker begin_turn failed");
+            let _ = event_tx
+                .send(tracker_error_event(format!(
+                    "file tracker begin_turn failed: {error}"
+                )))
+                .await;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "file tracker begin_turn task failed");
+            let _ = event_tx
+                .send(tracker_error_event(format!(
+                    "file tracker begin_turn task failed: {error}"
+                )))
+                .await;
+        }
     }
 }
 
-async fn reset_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
+async fn reset_tracker(
+    tracker: &Option<Arc<Mutex<FileTracker>>>,
+    event_tx: &mpsc::Sender<HostEvent>,
+) {
     let Some(tracker) = tracker.clone() else {
         return;
     };
@@ -531,8 +598,22 @@ async fn reset_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
     .await;
     match result {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::warn!(%error, "file tracker reset failed"),
-        Err(error) => tracing::warn!(%error, "file tracker reset task failed"),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "file tracker reset failed");
+            let _ = event_tx
+                .send(tracker_error_event(format!(
+                    "file tracker reset failed: {error}"
+                )))
+                .await;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "file tracker reset task failed");
+            let _ = event_tx
+                .send(tracker_error_event(format!(
+                    "file tracker reset task failed: {error}"
+                )))
+                .await;
+        }
     }
 }
 

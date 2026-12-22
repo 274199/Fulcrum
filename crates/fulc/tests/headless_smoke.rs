@@ -33,6 +33,7 @@ fn run_fulc(
     env_api_key: Option<&str>,
     stdin: &str,
 ) -> Output {
+    let log_dir = tempfile::tempdir().expect("log tempdir");
     let mut command = Command::new(BIN);
     command
         .args(args)
@@ -40,7 +41,8 @@ fn run_fulc(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_remove("FULCRUM_API_KEY")
-        .env_remove("RUST_LOG");
+        .env_remove("RUST_LOG")
+        .env("FULCRUM_LOG_DIR", log_dir.path());
     if let Some(dir) = current_dir {
         command.current_dir(dir);
     }

@@ -2,3 +2,4 @@
 
 pub mod args;
 pub mod headless;
+pub mod logging;

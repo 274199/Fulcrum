@@ -16,7 +16,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tracing_subscriber::EnvFilter;
 
 pub const BIN_NAME: &str = "fulc-headless";
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -34,7 +33,10 @@ pub async fn run(args: Args) -> Result<()> {
     })
     .context("failed to load configuration")?;
 
-    init_tracing()?;
+    let log_path =
+        crate::logging::init_logging(&[loaded.config.model.api_key.expose_secret().to_owned()])
+            .context("failed to initialize logging")?;
+    tracing::info!(log = %log_path.display(), "logging initialized");
 
     // Preflight Git Bash and model client construction before HostReady, mirroring the requirement
     // that fatal configuration/environment errors are reported before entering the interactive UI.
@@ -433,16 +435,6 @@ fn error_category_label(category: ErrorCategory) -> &'static str {
         ErrorCategory::ContextLengthExceeded => "context_length_exceeded",
         ErrorCategory::Internal => "internal",
     }
-}
-
-fn init_tracing() -> Result<()> {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .try_init()
-        .map_err(|error| anyhow!("failed to initialize logging: {error}"))
 }
 
 fn print_ready(info: &agent_protocol::HostInfo, loaded: &LoadedConfig) {

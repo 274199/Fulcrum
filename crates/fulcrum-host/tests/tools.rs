@@ -767,6 +767,30 @@ async fn write_rejects_directory_targets() {
 }
 
 #[tokio::test]
+async fn write_failure_returns_tool_error_without_modifying_existing_files() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    write_bytes(&root.join("blocked"), b"not a directory\n");
+    let ctx = context(root);
+    let message = error(
+        execute(
+            &ctx,
+            "write",
+            json!({"path": "blocked/child.txt", "content": "x"}),
+        )
+        .await,
+    );
+    assert!(
+        message.contains("cannot create parent directory"),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("blocked")).expect("blocked file intact"),
+        "not a directory\n"
+    );
+}
+
+#[tokio::test]
 async fn edit_replaces_unique_text_and_returns_unified_diff_with_counts() {
     let temp = tempfile::tempdir().expect("tempdir");
     let root = temp.path();

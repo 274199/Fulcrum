@@ -7,3 +7,4 @@ pub mod model;
 pub mod prompt;
 pub mod redact;
 pub mod tools;
+pub mod tracker;

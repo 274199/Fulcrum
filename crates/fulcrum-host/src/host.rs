@@ -4,14 +4,16 @@ use crate::agent::{AgentRuntime, SteerInbox, TurnFinished, TurnInput, run_turn};
 use crate::config::{AgentConfig, RuntimeConfig, ToolsConfig};
 use crate::model::{ChatMessage, ModelClient};
 use crate::tools::{ApprovalOutcome, ToolRegistry};
+use crate::tracker::FileTracker;
 use agent_protocol::{
-    ApprovalDecision, ApprovalId, ApprovalRequestView, ErrorCategory, HostCommand, HostErrorView,
-    HostEvent, HostInfo, QueuedInputView, SessionId, SessionTitleStatus, SessionTitleView,
-    SubmitMode, TurnId,
+    ApprovalDecision, ApprovalId, ApprovalRequestView, ErrorCategory, FileChangeView, HostCommand,
+    HostErrorView, HostEvent, HostInfo, QueuedInputView, RequestErrorView, SessionId,
+    SessionTitleStatus, SessionTitleView, SubmitMode, TurnId,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -25,6 +27,8 @@ pub const EVENT_CHANNEL_CAPACITY: usize = 1024;
 
 const APPROVAL_CHANNEL_CAPACITY: usize = 8;
 const INTERNAL_TURN_CAPACITY: usize = 1;
+const TRACKER_CHANNEL_CAPACITY: usize = 64;
+const TRACKER_DEBOUNCE: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Error)]
 pub enum HostError {
@@ -117,8 +121,10 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let (approval_tx, mut approval_rx) = mpsc::channel(APPROVAL_CHANNEL_CAPACITY);
     let (done_tx, mut done_rx) = mpsc::channel::<TurnFinished>(INTERNAL_TURN_CAPACITY);
+    let (tracker_tx, mut tracker_rx) = mpsc::channel::<()>(TRACKER_CHANNEL_CAPACITY);
 
     let info = settings.host_info();
+    let tracker_root = settings.project_root.clone();
     let agent_runtime = Arc::new(AgentRuntime {
         model: settings.model_client.clone(),
         registry: ToolRegistry::new(),
@@ -132,6 +138,18 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
     let mut session_id = SessionId::from("session-1");
 
     let task = tokio::spawn(async move {
+        let tracker =
+            match tokio::task::spawn_blocking(move || FileTracker::new(&tracker_root)).await {
+                Ok(Ok(tracker)) => Some(Arc::new(Mutex::new(tracker))),
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "file tracker baseline unavailable");
+                    None
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "file tracker baseline task failed");
+                    None
+                }
+            };
         if event_tx
             .send(HostEvent::HostReady { host: info })
             .await
@@ -150,6 +168,8 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
         let mut shutdown_requested = false;
         let mut queued_inputs: VecDeque<QueuedInputView> = VecDeque::new();
         let mut pending_new_session: Option<agent_protocol::RequestId> = None;
+        let mut tracker_deadline: Option<tokio::time::Instant> = None;
+        let mut emitted_changes: Vec<FileChangeView> = Vec::new();
 
         loop {
             tokio::select! {
@@ -207,6 +227,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 }).await;
                             }
 
+                            begin_turn_tracker(&tracker).await;
                             next_turn += 1;
                             let turn_id = TurnId::new(format!("turn-{next_turn}"));
                             history.push(ChatMessage::user(text));
@@ -232,6 +253,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 event_tx: event_tx.clone(),
                                 approval_tx: approval_tx.clone(),
                                 steer_inbox,
+                                tracker_tx: tracker_tx.clone(),
                             };
                             let done_tx = done_tx.clone();
                             tokio::spawn(async move {
@@ -300,10 +322,16 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                             } else {
                                 history.clear();
                                 title = None;
+                                tracker_deadline = None;
+                                reset_tracker(&tracker).await;
                                 session_number += 1;
                                 session_id = SessionId::new(format!("session-{session_number}"));
                                 let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
                                 let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: Vec::new() }).await;
+                                if !emitted_changes.is_empty() {
+                                    emitted_changes.clear();
+                                    let _ = event_tx.send(HostEvent::FileChangesUpdated { files: Vec::new() }).await;
+                                }
                             }
                         }
                         HostCommand::Retry { request_id, turn_id } => {
@@ -318,17 +346,57 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                             if let Some(user_index) = history.iter().rposition(|m| m.is_user()) {
                                 // Retrying leaves the existing user message in history and replays it.
                                 let _ = event_tx.send(HostEvent::InputAccepted { request_id, mode: SubmitMode::SendOrSteer }).await;
+                                begin_turn_tracker(&tracker).await;
                                 next_turn += 1;
                                 let turn_id = TurnId::new(format!("turn-{next_turn}"));
                                 let _ = event_tx.send(HostEvent::TurnStarted { session_id: session_id.clone(), turn_id: turn_id.clone() }).await;
                                 let cancel = CancellationToken::new();
                                 let steer_inbox = Arc::new(SteerInbox::default());
                                 active = Some(ActiveTurn { turn_id: turn_id.clone(), cancel: cancel.clone(), steer_inbox: steer_inbox.clone() });
-                                let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history[..=user_index].to_vec(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox };
+                                let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history[..=user_index].to_vec(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone() };
                                 let done_tx = done_tx.clone();
                                 tokio::spawn(async move { let finished = run_turn(input).await; let _ = done_tx.send(finished).await; });
                             } else {
                                 let _ = event_tx.send(HostEvent::Error { error: HostErrorView { category: ErrorCategory::Config, message: "there is no user input to retry".to_owned(), retryable: false, details: None } }).await;
+                            }
+                        }
+                        HostCommand::RequestDiff { request_id, scope, file } => {
+                            let Some(tracker) = tracker.clone() else {
+                                let _ = event_tx.send(HostEvent::FileDiffFailed {
+                                    request_id,
+                                    error: RequestErrorView {
+                                        message: "file tracker is unavailable".to_owned(),
+                                        retryable: false,
+                                    },
+                                }).await;
+                                continue;
+                            };
+                            let result = tokio::task::spawn_blocking(move || {
+                                let mut guard = tracker.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                                guard.diff(scope, file.as_deref())
+                            }).await;
+                            match result {
+                                Ok(Ok(diff)) => {
+                                    let _ = event_tx.send(HostEvent::FileDiffReady { request_id, diff }).await;
+                                }
+                                Ok(Err(error)) => {
+                                    let _ = event_tx.send(HostEvent::FileDiffFailed {
+                                        request_id,
+                                        error: RequestErrorView {
+                                            message: error.to_string(),
+                                            retryable: false,
+                                        },
+                                    }).await;
+                                }
+                                Err(error) => {
+                                    let _ = event_tx.send(HostEvent::FileDiffFailed {
+                                        request_id,
+                                        error: RequestErrorView {
+                                            message: format!("diff task failed: {error}"),
+                                            retryable: false,
+                                        },
+                                    }).await;
+                                }
                             }
                         }
                         other => {
@@ -371,21 +439,54 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         break;
                     }
                     if let Some(request_id) = pending_new_session.take() {
-                        history.clear(); title = None; queued_inputs.clear(); session_number += 1;
+                        history.clear(); title = None; queued_inputs.clear(); tracker_deadline = None;
+                        reset_tracker(&tracker).await;
+                        session_number += 1;
                         session_id = SessionId::new(format!("session-{session_number}"));
                         let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
                         let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: Vec::new() }).await;
+                        if !emitted_changes.is_empty() {
+                            emitted_changes.clear();
+                            let _ = event_tx.send(HostEvent::FileChangesUpdated { files: Vec::new() }).await;
+                        }
                     } else if let Some(queued) = queued_inputs.pop_front() {
                         let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: queued_inputs.iter().cloned().collect() }).await;
                         let _ = event_tx.send(HostEvent::InputAccepted { request_id: queued.request_id, mode: SubmitMode::Queue }).await;
                         if title.is_none() { let derived = derive_title(&queued.text); title = Some(derived.clone()); let _ = event_tx.send(HostEvent::SessionTitleUpdated { title: SessionTitleView { text: Some(derived), status: SessionTitleStatus::Ready } }).await; }
+                        begin_turn_tracker(&tracker).await;
                         next_turn += 1;
                         let turn_id = TurnId::new(format!("turn-{next_turn}"));
                         history.push(ChatMessage::user(queued.text));
                         let _ = event_tx.send(HostEvent::TurnStarted { session_id: session_id.clone(), turn_id: turn_id.clone() }).await;
                         let cancel = CancellationToken::new(); let steer_inbox = Arc::new(SteerInbox::default()); active = Some(ActiveTurn { turn_id: turn_id.clone(), cancel: cancel.clone(), steer_inbox: steer_inbox.clone() });
-                        let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history.clone(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox };
+                        let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history.clone(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone() };
                         let done_tx = done_tx.clone(); tokio::spawn(async move { let finished = run_turn(input).await; let _ = done_tx.send(finished).await; });
+                    }
+                }
+                Some(()) = tracker_rx.recv() => {
+                    tracker_deadline = Some(tokio::time::Instant::now() + TRACKER_DEBOUNCE);
+                }
+                _ = async {
+                    match tracker_deadline {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                }, if tracker_deadline.is_some() => {
+                    tracker_deadline = None;
+                    if let Some(tracker) = tracker.clone() {
+                        let result = tokio::task::spawn_blocking(move || {
+                            let mut guard = tracker.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                            guard.refresh()
+                        }).await;
+                        match result {
+                            Ok(Ok(Some(files))) => {
+                                emitted_changes = files.clone();
+                                let _ = event_tx.send(HostEvent::FileChangesUpdated { files }).await;
+                            }
+                            Ok(Ok(None)) => {}
+                            Ok(Err(error)) => tracing::warn!(%error, "file tracker refresh failed"),
+                            Err(error) => tracing::warn!(%error, "file tracker refresh task failed"),
+                        }
                     }
                 }
             }
@@ -396,6 +497,42 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
         command_tx,
         event_rx,
         task,
+    }
+}
+
+async fn begin_turn_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
+    let Some(tracker) = tracker.clone() else {
+        return;
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let mut guard = tracker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.begin_turn()
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "file tracker begin_turn failed"),
+        Err(error) => tracing::warn!(%error, "file tracker begin_turn task failed"),
+    }
+}
+
+async fn reset_tracker(tracker: &Option<Arc<Mutex<FileTracker>>>) {
+    let Some(tracker) = tracker.clone() else {
+        return;
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let mut guard = tracker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.reset_session()
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "file tracker reset failed"),
+        Err(error) => tracing::warn!(%error, "file tracker reset task failed"),
     }
 }
 

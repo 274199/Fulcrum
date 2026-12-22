@@ -108,6 +108,7 @@ pub(crate) struct TurnInput {
     pub event_tx: mpsc::Sender<HostEvent>,
     pub approval_tx: mpsc::Sender<InternalApprovalRequest>,
     pub steer_inbox: Arc<SteerInbox>,
+    pub tracker_tx: mpsc::Sender<()>,
 }
 
 struct ApprovalBridge {
@@ -153,6 +154,7 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
         event_tx,
         approval_tx,
         steer_inbox,
+        tracker_tx,
     } = input;
 
     let system_prompt = build_system_prompt(&runtime.project_root, &runtime.runtime);
@@ -402,6 +404,7 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
                 Err(message) => ToolResult::error(message),
             };
             let tool_duration = started.elapsed();
+            let _ = tracker_tx.try_send(());
 
             if cancel.is_cancelled() || result.status == ToolStatus::Cancelled {
                 if let Some(tool_name) = protocol_name {
@@ -494,6 +497,7 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
         .await;
 
     let unhandled_steers = steer_inbox.close();
+    let _ = tracker_tx.try_send(());
     TurnFinished {
         turn_id,
         history,

@@ -17,7 +17,7 @@
 - 取消、超时、断流、工具失败、审批拒绝、上下文超限等异常路径不破坏历史、不残留进程、不损坏终端之外的外部状态。
 - 协议 v1、事件夹具和交接文档可让 TUI 阶段直接接入。
 
-**当前状态：** I0–I6 已完成（I5、I6 于 2026-12-22 完成验收）。7 个工具已全部接入 Tool Registry 与 Agent Loop；Host 已实现队列、steer、Retry、审批取消竞态与 NewSession 语义，并通过延迟 Mock 与真实 Git Bash 测试。下一迭代为 I7（File Tracker 与 Diff，待开始）；`ToolOutput` 流式事件、File Tracker/Diff 与后续安全加固仍待后续迭代。
+**当前状态：** I0–I7 已完成（I7 于 2026-12-22 完成验收）。7 个工具、控制语义、File Tracker 与结构化 Diff 服务均已接入 Host；Git 项目使用隔离临时 index/对象目录，非 Git 项目使用元数据快照与内容哈希；Host 按 200ms 防抖发送 `FileChangesUpdated` 并处理 `RequestDiff`。下一迭代为 I8（安全、可观察性与启动加固，待开始）；`ToolOutput` 流式事件与 I8/I9 剩余工作仍待后续迭代。
 
 ## 2. 总体策略
 
@@ -102,3 +102,4 @@
 | 2026-12-20 | I4 完成 | 新增 `prompt`、`agent`、真实 Host Actor 与 Headless 交互：内置 System Prompt、环境段/项目约定注入、Agent Loop、历史事务、Usage 估算、工具事件、审批确认、Interrupt/Shutdown；`fulc-headless` 支持提示、流式回复、审批 y/N、Ctrl+C 中断；设计与验证见 `docs/designs/0005-agent-loop-and-headless.md` |
 | 2026-12-22 | I5 完成 | `glob`/`grep`/`patch` 补齐边界验收：`grep` 长行窗口预览与单文件路径、`patch` 冲突/失败回滚与提交失败回滚测试；设计与验证见 `docs/designs/0006-search-and-patch-tools.md` |
 | 2026-12-22 | I6 完成 | 修复 steer inbox 默认关闭导致 steer 退化为排队的问题；补齐队列/取消/失败/Shutdown/NewSession/Retry/审批取消竞态与 Footer 数据测试；`docs/designs/0007-host-control-semantics.md` 定稿为 accepted |
+| 2026-12-22 | I7 完成 | 新增 `fulcrum-host::tracker`：Git 临时 index/隔离对象基线、非 Git 元数据快照与哈希确认、过滤/二进制/大文件摘要、结构化 Diff；Host 接入 200ms 防抖刷新、`FileChangesUpdated`、`RequestDiff` 与 NewSession 重置；设计与验证见 `docs/designs/0008-file-tracker-and-diff.md` |

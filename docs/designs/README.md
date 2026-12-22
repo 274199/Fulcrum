@@ -19,3 +19,4 @@
 | [0005](0005-agent-loop-and-headless.md) | Agent Loop、Host Actor 与 Headless 纵向切片 | 已接受（accepted） | `fulcrum-host::{prompt,agent,host}`、`fulc-headless` | 2026-12-20 |
 | [0006](0006-search-and-patch-tools.md) | Search and Patch Tools | 已接受（accepted） | `fulcrum-host::tools::{glob,grep,patch}` | 2026-12-20 |
 | [0007](0007-host-control-semantics.md) | Host Control Semantics | 已接受（accepted） | `fulcrum-host::{host,agent}` | 2026-12-22 |
+| [0008](0008-file-tracker-and-diff.md) | File Tracker 与 Diff 服务 | 已接受（accepted） | `fulcrum-host::tracker`、`fulcrum-host::host` | 2026-12-22 |

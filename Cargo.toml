@@ -9,6 +9,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 agent-protocol = { path = "crates/agent-protocol" }
+agent-tui = { path = "crates/agent-tui" }
 fulcrum-host = { path = "crates/fulcrum-host" }
 
 anyhow = "1"

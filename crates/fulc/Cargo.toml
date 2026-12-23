@@ -6,9 +6,12 @@ rust-version.workspace = true
 
 [dependencies]
 agent-protocol.workspace = true
+agent-tui.workspace = true
 anyhow.workspace = true
+crossterm.workspace = true
 directories.workspace = true
 fulcrum-host.workspace = true
+ratatui.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

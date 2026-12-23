@@ -1,15 +1,18 @@
 # Fulcrum
 
-Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I9 实现、自动化验收与真实模型手工验收（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全加固、协议 v1 与夹具/TUI 交接）。TUI 已启动并完成 T0–T1（契约骨架、终端生命周期、主题与响应式布局静态骨架）；`fulc-headless` 是临时开发客户端，不进入正式 `fulc` 命令面。
+Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I9 实现、自动化验收与真实模型手工验收（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全加固、协议 v1 与夹具/TUI 交接）。TUI 已完成 T0–T2（契约骨架、终端生命周期、主题与响应式布局静态骨架、Home → Session → 流式回复纵向切片）；`fulc-headless` 与 `fulc-tui` 是临时开发入口，不进入正式 `fulc` 命令面。
 
 ## 构建与运行
 
 ```bash
 cargo build
 cargo run -p fulc --bin fulc-headless -- --help
+cargo run -p fulc --bin fulc-tui -- --help
 ```
 
-运行 `fulc-headless` 需要配置文件（项目 `fulcrum.toml`、用户配置或 `--config`）与模型 API Key。示例见 `config.example.toml`。
+运行 `fulc-headless` 或 `fulc-tui` 需要配置文件（项目 `fulcrum.toml`、用户配置或 `--config`）与模型 API Key。示例见 `config.example.toml`。
+
+`fulc-tui` 当前支持基础单行 Prompt：Enter 提交或在运行中 steer，Ctrl+X Enter 排队，Esc 在运行中中断、空闲时清空输入，Ctrl+X q 退出；完整编辑器、命令补全与覆盖层在 T3–T8 补齐。
 
 ## 配置与 API Key
 

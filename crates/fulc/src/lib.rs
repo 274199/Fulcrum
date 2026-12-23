@@ -3,3 +3,4 @@
 pub mod args;
 pub mod headless;
 pub mod logging;
+pub mod tui;

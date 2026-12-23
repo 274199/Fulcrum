@@ -9,7 +9,7 @@
 
 > 本计划只描述执行安排，不构成产品约束。本计划已于 2026-12-23 依据已冻结的协议 v1 与 v1 事件夹具重新核对并启动；此前“TUI 先行、以完整 Mock Host 冻结契约”的草案已被 ADR-0001 取代，不再作为执行依据。
 >
-> **当前进度：** T0（契约消费与测试骨架）与 T1（终端、主题、布局底座）于 2026-12-23 完成，见 [设计 0012](../../designs/0012-agent-tui-t0-contract-and-test-skeleton.md)、[设计 0013](../../designs/0013-agent-tui-t1-terminal-theme-layout.md)；下一迭代 T2（Home → Session → 流式回复纵向切片）待开始。
+> **当前进度：** T0（契约消费与测试骨架）、T1（终端、主题、布局底座）与 T2（Home → Session → 流式回复纵向切片）于 2026-12-23 完成，见 [设计 0012](../../designs/0012-agent-tui-t0-contract-and-test-skeleton.md)、[设计 0013](../../designs/0013-agent-tui-t1-terminal-theme-layout.md)、[设计 0014](../../designs/0014-agent-tui-t2-vertical-slice.md)；下一迭代 T3（PromptEditor 完整编辑能力）待开始。
 
 ## 1. 目标与边界
 
@@ -85,3 +85,4 @@
 | 2026-12-19 | 创建草案（基于后端优先策略重排） | 原 TUI 先行方案被 ADR-0001 取代；本草案等待后端真实协议后核对 |
 | 2026-12-23 | 依据协议 v1 核对并启动；T0 完成 | 后端 I9 与协议 v1 已冻结；新增 `agent-tui` T0 契约骨架、脚本化驱动与首张快照 |
 | 2026-12-23 | T1 完成 | 新增终端生命周期、内置 `opencode` 主题与颜色降级、响应式布局与 Home/Session 静态骨架；8 断点快照与 panic hook/恢复测试通过 |
+| 2026-12-23 | T2 完成 | 新增输入状态机、基础 Prompt、流式展示/Footer/Prompt 状态与 leader 提示；通过真实 Host 完成 steer/queue/中断最小场景；新增临时 `fulc-tui` 入口 |

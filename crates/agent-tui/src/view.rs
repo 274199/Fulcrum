@@ -19,6 +19,21 @@ use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
+use std::time::{Duration, Instant};
+
+pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+#[derive(Debug, Clone, Default)]
+pub struct ViewContext<'a> {
+    pub prompt_text: &'a str,
+    pub leader_pending: bool,
+    pub now: Option<Instant>,
+}
+
+pub fn spinner_glyph(elapsed: Duration) -> &'static str {
+    let frame = (elapsed.as_millis() / 100) as usize % SPINNER_FRAMES.len();
+    SPINNER_FRAMES[frame]
+}
 
 pub fn render_snapshot(state: &UiState, width: u16, height: u16) -> String {
     let lines = snapshot_lines(state);
@@ -188,7 +203,7 @@ pub fn snapshot_lines(state: &UiState) -> Vec<String> {
     lines
 }
 
-/// Render the T1 static skeleton into a TestBackend and return its text snapshot.
+/// Render the static skeleton into a TestBackend and return its text snapshot.
 pub fn render_app_snapshot(
     state: &UiState,
     theme: &ThemeRenderer,
@@ -196,7 +211,25 @@ pub fn render_app_snapshot(
     height: u16,
     options: &LayoutOptions,
 ) -> String {
-    let buffer = render_app_buffer(state, theme, width, height, options);
+    render_app_snapshot_with_context(
+        state,
+        theme,
+        width,
+        height,
+        options,
+        &ViewContext::default(),
+    )
+}
+
+pub fn render_app_snapshot_with_context(
+    state: &UiState,
+    theme: &ThemeRenderer,
+    width: u16,
+    height: u16,
+    options: &LayoutOptions,
+    context: &ViewContext<'_>,
+) -> String {
+    let buffer = render_app_buffer_with_context(state, theme, width, height, options, context);
     buffer_to_snapshot(&buffer, width, height)
 }
 
@@ -207,10 +240,28 @@ pub fn render_app_buffer(
     height: u16,
     options: &LayoutOptions,
 ) -> Buffer {
+    render_app_buffer_with_context(
+        state,
+        theme,
+        width,
+        height,
+        options,
+        &ViewContext::default(),
+    )
+}
+
+pub fn render_app_buffer_with_context(
+    state: &UiState,
+    theme: &ThemeRenderer,
+    width: u16,
+    height: u16,
+    options: &LayoutOptions,
+    context: &ViewContext<'_>,
+) -> Buffer {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("test backend terminal");
     terminal
-        .draw(|frame| render_app(frame, state, theme, options))
+        .draw(|frame| render_app_with_context(frame, state, theme, options, context))
         .expect("draw app snapshot");
     terminal.backend().buffer().clone()
 }
@@ -220,6 +271,16 @@ pub fn render_app(
     state: &UiState,
     theme: &ThemeRenderer,
     options: &LayoutOptions,
+) {
+    render_app_with_context(frame, state, theme, options, &ViewContext::default());
+}
+
+pub fn render_app_with_context(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    options: &LayoutOptions,
+    context: &ViewContext<'_>,
 ) {
     let area = frame.area();
     let layout = compute_layout(area, state.screen, options);
@@ -235,8 +296,8 @@ pub fn render_app(
                 area,
             );
         }
-        Layout::Home(home) => draw_home(frame, state, theme, &home),
-        Layout::Session(session) => draw_session(frame, state, theme, &session),
+        Layout::Home(home) => draw_home(frame, state, theme, &home, context),
+        Layout::Session(session) => draw_session(frame, state, theme, &session, context),
     }
 }
 
@@ -252,7 +313,13 @@ fn style_bg(theme: &ThemeRenderer, path: &str) -> Style {
     Style::default().bg(theme.color(path, None))
 }
 
-fn draw_home(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer, home: &HomeLayout) {
+fn draw_home(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    home: &HomeLayout,
+    context: &ViewContext<'_>,
+) {
     let version = state
         .host
         .as_ref()
@@ -280,9 +347,12 @@ fn draw_home(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer, home
         home.prompt,
         "描述你要完成的开发任务……",
         true,
+        context,
     );
 
-    let hints = if home.compact {
+    let hints = if context.leader_pending {
+        "Ctrl+X …"
+    } else if home.compact {
         "Enter send · Ctrl+P commands"
     } else {
         "Enter send · Shift+Enter newline · Ctrl+P commands"
@@ -307,10 +377,19 @@ fn draw_session(
     state: &UiState,
     theme: &ThemeRenderer,
     session: &SessionLayout,
+    context: &ViewContext<'_>,
 ) {
     draw_transcript(frame, state, theme, session.transcript);
-    draw_prompt_box(frame, state, theme, session.prompt, "输入任务……", false);
-    draw_hints(frame, state, theme, session);
+    draw_prompt_box(
+        frame,
+        state,
+        theme,
+        session.prompt,
+        "输入任务……",
+        false,
+        context,
+    );
+    draw_hints(frame, state, theme, session, context);
     draw_status_bar(frame, state, theme, session);
     if let Some(sidebar) = session.sidebar {
         draw_sidebar(frame, state, theme, sidebar, session.hide_decorations);
@@ -332,7 +411,13 @@ fn draw_transcript(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer
                 ]));
                 lines.push(Line::from(""));
             }
-            TranscriptEntry::Assistant { text, status, .. } => {
+            TranscriptEntry::Assistant {
+                text,
+                status,
+                duration_ms,
+                tokens_per_second,
+                ..
+            } => {
                 let style = match status {
                     crate::model::AssistantStatus::Failed
                     | crate::model::AssistantStatus::Interrupted => {
@@ -346,6 +431,24 @@ fn draw_transcript(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer
                 )));
                 for line in text.lines() {
                     lines.push(Line::from(Span::styled(line.to_owned(), style)));
+                }
+                if let Some(duration) = duration_ms {
+                    let model = state
+                        .host
+                        .as_ref()
+                        .map(|host| host.model.as_str())
+                        .unwrap_or("model");
+                    let mut footer = format!("agent · {model} · {:.1}s", *duration as f64 / 1000.0);
+                    if let Some(tps) = tokens_per_second {
+                        footer.push_str(&format!(" · {tps:.1} tok/s"));
+                    }
+                    if matches!(status, crate::model::AssistantStatus::Interrupted) {
+                        footer.push_str(" · interrupted");
+                    }
+                    lines.push(Line::from(Span::styled(
+                        footer,
+                        style_fg(theme, "text.muted"),
+                    )));
                 }
                 lines.push(Line::from(""));
             }
@@ -418,6 +521,7 @@ fn draw_prompt_box(
     area: Rect,
     placeholder: &str,
     home: bool,
+    context: &ViewContext<'_>,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -432,7 +536,32 @@ fn draw_prompt_box(
         .as_ref()
         .map(|host| host.model.as_str())
         .unwrap_or("model");
-    let metadata = prompt_metadata(state, model, inner_width);
+    let mut metadata = prompt_metadata(state, model, inner_width);
+    if state.active_turn.is_some() {
+        let elapsed = context
+            .now
+            .and_then(|now| {
+                state
+                    .turn_started_at
+                    .map(|start| now.saturating_duration_since(start))
+            })
+            .unwrap_or_default();
+        let status = format!(
+            "{} Working… {:.1}s",
+            spinner_glyph(elapsed),
+            elapsed.as_secs_f64()
+        );
+        metadata.push_str("    ");
+        metadata.push_str(&status);
+    }
+    if !state.queue.is_empty() {
+        metadata.push_str(&format!("    {} queued", state.queue.len()));
+    }
+    let input_text = if context.prompt_text.is_empty() {
+        placeholder
+    } else {
+        context.prompt_text
+    };
     let top_border = format!(
         "{} {}{}{}",
         glyphs::PROMPT_ACCENT,
@@ -455,8 +584,8 @@ fn draw_prompt_box(
                 accent_style,
             ),
             Span::styled(
-                format!(" {} {}", glyphs::PROMPT_CARET, placeholder),
-                if home {
+                format!(" {} {input_text}", glyphs::PROMPT_CARET),
+                if home && context.prompt_text.is_empty() {
                     style_fg(theme, "text.muted")
                 } else {
                     style_fg(theme, "text.base")
@@ -515,13 +644,18 @@ fn draw_hints(
     state: &UiState,
     theme: &ThemeRenderer,
     session: &SessionLayout,
+    context: &ViewContext<'_>,
 ) {
     let running = state.active_turn.is_some();
-    let text = match (running, session.compact_hints) {
-        (true, true) => "Enter steer · Esc interrupt",
-        (true, false) => "Enter steer · Ctrl+X Enter queue · Esc interrupt",
-        (false, true) => "Enter send · Ctrl+P commands",
-        (false, false) => "Enter send · Shift+Enter newline · @ files · / commands",
+    let text = if context.leader_pending {
+        "Ctrl+X …"
+    } else {
+        match (running, session.compact_hints) {
+            (true, true) => "Enter steer · Esc interrupt",
+            (true, false) => "Enter steer · Ctrl+X Enter queue · Esc interrupt",
+            (false, true) => "Enter send · Ctrl+P commands",
+            (false, false) => "Enter send · Shift+Enter newline · @ files · / commands",
+        }
     };
     frame.render_widget(
         Paragraph::new(Span::styled(text, style_fg(theme, "text.muted"))),

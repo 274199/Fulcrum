@@ -379,9 +379,12 @@ name = "fulc"
 version = "0.1.0"
 dependencies = [
  "agent-protocol",
+ "agent-tui",
  "anyhow",
+ "crossterm",
  "directories",
  "fulcrum-host",
+ "ratatui",
  "serde_json",
  "tempfile",
  "thiserror",

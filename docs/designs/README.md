@@ -2,7 +2,7 @@
 
 > 性质：流程规范（process）  
 > 状态：有效（active）  
-> 最后更新：2026-12-22
+> 最后更新：2026-12-23
 
 `designs/` 保存协议、模块、关键实现和功能设计等技术方案。`draft` / `review` 方案仅供参考；只有 `accepted` 的方案才可作为实现约定。方案被采纳为产品基线时，把规范内容提炼到 `docs/specs/`，不要复制整篇方案。
 
@@ -25,3 +25,4 @@
 | [0011](0011-i9-acceptance-report.md) | I9 验收与 TUI 交接记录 | 已接受（accepted） | I9 验收证据、真实模型验收、TUI 交接清单 | 2026-12-23 |
 | [0012](0012-agent-tui-t0-contract-and-test-skeleton.md) | agent-tui T0 契约消费与测试骨架 | 已接受（accepted） | `agent-tui` 模块边界、状态归约、脚本化驱动与快照 | 2026-12-23 |
 | [0013](0013-agent-tui-t1-terminal-theme-layout.md) | agent-tui T1 终端、主题与布局底座 | 已接受（accepted） | `agent-tui::{term,theme,layout,glyphs,view}` 与 T1 快照 | 2026-12-23 |
+| [0014](0014-agent-tui-t2-vertical-slice.md) | agent-tui T2 纵向切片：Home → Session → 流式回复 | 已接受（accepted） | `agent-tui::{app,prompt,view}`、`fulc::tui` 与 `fulc-tui` 开发入口 | 2026-12-23 |

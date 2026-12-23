@@ -11,7 +11,7 @@
 | 领域 | 计划 | 状态 | 当前进度 / 前置条件 | 最后更新 |
 |---|---|---|---|---|
 | 后端（Host） | [后端开发计划](backend/backend-development-plan.md) | 有效（active） | I0–I9 实现、自动化验收、真实模型手工验收与协议 v1/TUI 交接完成 | 2026-12-23 |
-| TUI | [TUI 开发计划](tui/tui-development-plan.md) | 有效（active） | T0–T1 已完成（契约骨架、终端、主题、布局与静态骨架）；下一迭代 T2（纵向切片）待开始 | 2026-12-23 |
+| TUI | [TUI 开发计划](tui/tui-development-plan.md) | 有效（active） | T0–T2 已完成（契约骨架、终端、主题、布局与静态骨架、Home → Session → 流式回复纵向切片）；下一迭代 T3（PromptEditor）待开始 | 2026-12-23 |
 
 ## 状态约定
 

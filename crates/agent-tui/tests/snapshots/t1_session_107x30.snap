@@ -2,9 +2,9 @@ User 请 为 项 目 增 加 说 明 并 运 行 测 试
 
 Assistant
 我 先 检 查 项 目 结 构 。
+agent · deepseek-v4.1-flash-1214 · 12.3s · 80.0 tok/s
 
 ▎ shell $ cargo test success
-
 
 
 

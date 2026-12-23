@@ -12,6 +12,7 @@ agent-protocol = { path = "crates/agent-protocol" }
 fulcrum-host = { path = "crates/fulcrum-host" }
 
 anyhow = "1"
+crossterm = "0.28"
 directories = "6"
 httpdate = "1"
 reqwest = { version = "0.12", features = ["json", "stream"] }

@@ -24,3 +24,4 @@
 | [0010](0010-host-protocol-v1.md) | Host 命令/事件契约 v1 | 已接受（accepted） | `agent-protocol`、Host、Headless、TUI 交接 | 2026-12-22 |
 | [0011](0011-i9-acceptance-report.md) | I9 验收与 TUI 交接记录 | 已接受（accepted） | I9 验收证据、真实模型验收、TUI 交接清单 | 2026-12-23 |
 | [0012](0012-agent-tui-t0-contract-and-test-skeleton.md) | agent-tui T0 契约消费与测试骨架 | 已接受（accepted） | `agent-tui` 模块边界、状态归约、脚本化驱动与快照 | 2026-12-23 |
+| [0013](0013-agent-tui-t1-terminal-theme-layout.md) | agent-tui T1 终端、主题与布局底座 | 已接受（accepted） | `agent-tui::{term,theme,layout,glyphs,view}` 与 T1 快照 | 2026-12-23 |

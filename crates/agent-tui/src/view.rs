@@ -1,13 +1,31 @@
-//! Minimal T0 render probe. Full layout, theme and widgets arrive in T1+.
+//! T0 contract probe plus the T1 static Home/Session skeleton renderer.
+//! T1 components use only semantic theme tokens and never hardcode colors.
 
+use crate::glyphs;
+use crate::layout::{
+    HomeLayout, Layout, LayoutOptions, SessionLayout, compute_layout, too_small_message,
+};
 use crate::model::{Screen, TranscriptEntry, UiState};
-use agent_protocol::{CompletionStatus, ErrorCategory, SessionTitleStatus, ToolName, UsageSource};
+use crate::theme::{InteractionState, ThemeRenderer};
+use agent_protocol::{
+    CompletionStatus, ContextView, ErrorCategory, FileChangeStatus, SessionTitleStatus, TodoStatus,
+    ToolName, UsageSource,
+};
+use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::widgets::Paragraph;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Alignment, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Paragraph, Wrap};
 
 pub fn render_snapshot(state: &UiState, width: u16, height: u16) -> String {
     let lines = snapshot_lines(state);
+    render_lines_to_snapshot(&lines, width, height)
+}
+
+fn render_lines_to_snapshot(lines: &[String], width: u16, height: u16) -> String {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("test backend terminal");
     terminal
@@ -16,7 +34,10 @@ pub fn render_snapshot(state: &UiState, width: u16, height: u16) -> String {
             frame.render_widget(Paragraph::new(lines.join("\n")), area);
         })
         .expect("draw snapshot");
-    let buffer = terminal.backend().buffer();
+    buffer_to_snapshot(terminal.backend().buffer(), width, height)
+}
+
+fn buffer_to_snapshot(buffer: &Buffer, width: u16, height: u16) -> String {
     let mut output = Vec::with_capacity(height as usize);
     for y in 0..height {
         let mut line = String::new();
@@ -165,6 +186,563 @@ pub fn snapshot_lines(state: &UiState) -> Vec<String> {
         }
     }
     lines
+}
+
+/// Render the T1 static skeleton into a TestBackend and return its text snapshot.
+pub fn render_app_snapshot(
+    state: &UiState,
+    theme: &ThemeRenderer,
+    width: u16,
+    height: u16,
+    options: &LayoutOptions,
+) -> String {
+    let buffer = render_app_buffer(state, theme, width, height, options);
+    buffer_to_snapshot(&buffer, width, height)
+}
+
+pub fn render_app_buffer(
+    state: &UiState,
+    theme: &ThemeRenderer,
+    width: u16,
+    height: u16,
+    options: &LayoutOptions,
+) -> Buffer {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).expect("test backend terminal");
+    terminal
+        .draw(|frame| render_app(frame, state, theme, options))
+        .expect("draw app snapshot");
+    terminal.backend().buffer().clone()
+}
+
+pub fn render_app(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    options: &LayoutOptions,
+) {
+    let area = frame.area();
+    let layout = compute_layout(area, state.screen, options);
+    let base_style = Style::default().bg(theme.color("background.base", None));
+    frame.render_widget(Block::default().style(base_style), area);
+    match layout {
+        Layout::TooSmall { area } => {
+            let style = Style::default().fg(theme.color("text.feedback.warning", None));
+            frame.render_widget(
+                Paragraph::new(too_small_message())
+                    .style(style)
+                    .alignment(Alignment::Center),
+                area,
+            );
+        }
+        Layout::Home(home) => draw_home(frame, state, theme, &home),
+        Layout::Session(session) => draw_session(frame, state, theme, &session),
+    }
+}
+
+fn style_fg(theme: &ThemeRenderer, path: &str) -> Style {
+    Style::default().fg(theme.color(path, None))
+}
+
+fn style_fg_state(theme: &ThemeRenderer, path: &str, state: InteractionState) -> Style {
+    Style::default().fg(theme.color(path, Some(state)))
+}
+
+fn style_bg(theme: &ThemeRenderer, path: &str) -> Style {
+    Style::default().bg(theme.color(path, None))
+}
+
+fn draw_home(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer, home: &HomeLayout) {
+    let version = state
+        .host
+        .as_ref()
+        .map(|host| host.version.as_str())
+        .unwrap_or("0.1.0");
+    let mut logo_lines = vec![Line::from(Span::styled(
+        glyphs::WORDMARK,
+        style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+    ))];
+    if !home.hide_decorations {
+        logo_lines.push(Line::from(Span::styled(
+            format!("minimal coding agent · v{version}"),
+            style_fg(theme, "text.muted"),
+        )));
+    }
+    frame.render_widget(
+        Paragraph::new(logo_lines).alignment(Alignment::Center),
+        home.logo,
+    );
+
+    draw_prompt_box(
+        frame,
+        state,
+        theme,
+        home.prompt,
+        "描述你要完成的开发任务……",
+        true,
+    );
+
+    let hints = if home.compact {
+        "Enter send · Ctrl+P commands"
+    } else {
+        "Enter send · Shift+Enter newline · Ctrl+P commands"
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(hints, style_fg(theme, "text.muted"))),
+        home.hints,
+    );
+    let cwd = state
+        .host
+        .as_ref()
+        .map(|host| host.cwd.as_str())
+        .unwrap_or("~");
+    frame.render_widget(
+        Paragraph::new(Span::styled(cwd, style_fg(theme, "text.muted"))),
+        home.cwd,
+    );
+}
+
+fn draw_session(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    session: &SessionLayout,
+) {
+    draw_transcript(frame, state, theme, session.transcript);
+    draw_prompt_box(frame, state, theme, session.prompt, "输入任务……", false);
+    draw_hints(frame, state, theme, session);
+    draw_status_bar(frame, state, theme, session);
+    if let Some(sidebar) = session.sidebar {
+        draw_sidebar(frame, state, theme, sidebar, session.hide_decorations);
+    }
+}
+
+fn draw_transcript(frame: &mut Frame<'_>, state: &UiState, theme: &ThemeRenderer, area: Rect) {
+    let mut lines = Vec::new();
+    for entry in &state.transcript {
+        match entry {
+            TranscriptEntry::User { text } => {
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        "User",
+                        style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" "),
+                    Span::styled(flatten(text), style_fg(theme, "text.base")),
+                ]));
+                lines.push(Line::from(""));
+            }
+            TranscriptEntry::Assistant { text, status, .. } => {
+                let style = match status {
+                    crate::model::AssistantStatus::Failed
+                    | crate::model::AssistantStatus::Interrupted => {
+                        style_fg(theme, "text.feedback.error")
+                    }
+                    _ => style_fg(theme, "text.base"),
+                };
+                lines.push(Line::from(Span::styled(
+                    "Assistant",
+                    style_fg(theme, "text.muted").add_modifier(Modifier::BOLD),
+                )));
+                for line in text.lines() {
+                    lines.push(Line::from(Span::styled(line.to_owned(), style)));
+                }
+                lines.push(Line::from(""));
+            }
+            TranscriptEntry::Tool {
+                tool_name,
+                summary,
+                status,
+                ..
+            } => {
+                let status_style = match status {
+                    crate::model::ToolBlockStatus::Success => {
+                        style_fg(theme, "text.feedback.success")
+                    }
+                    crate::model::ToolBlockStatus::Error
+                    | crate::model::ToolBlockStatus::TimedOut => {
+                        style_fg(theme, "text.feedback.error")
+                    }
+                    crate::model::ToolBlockStatus::Running => style_fg(theme, "text.feedback.info"),
+                    crate::model::ToolBlockStatus::Cancelled => style_fg(theme, "text.faint"),
+                };
+                let accent = match status {
+                    crate::model::ToolBlockStatus::Running => style_fg(theme, "text.feedback.info"),
+                    crate::model::ToolBlockStatus::Error
+                    | crate::model::ToolBlockStatus::TimedOut => {
+                        style_fg(theme, "text.feedback.error")
+                    }
+                    _ => style_fg(theme, "border.base"),
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(glyphs::TOOL_BAR, accent),
+                    Span::styled(
+                        format!(" {} ", tool_name_label(*tool_name)),
+                        style_fg(theme, "text.base"),
+                    ),
+                    Span::styled(summary.clone(), style_fg(theme, "text.muted")),
+                    Span::raw(" "),
+                    Span::styled(status.label(), status_style),
+                ]));
+            }
+            TranscriptEntry::Error { error } => {
+                lines.push(Line::from(Span::styled(
+                    format!(
+                        "error[{}]: {}",
+                        error_category_label(error.category),
+                        error.message
+                    ),
+                    style_fg(theme, "text.feedback.error"),
+                )));
+            }
+        }
+    }
+    if let Some(approval) = &state.approval {
+        lines.push(Line::from(Span::styled(
+            format!("Confirm destructive command: {}", approval.command),
+            style_fg(theme, "text.feedback.warning"),
+        )));
+    }
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(Style::default())
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+}
+
+fn draw_prompt_box(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    area: Rect,
+    placeholder: &str,
+    home: bool,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let accent_style = style_fg_state(theme, "text.formfield", InteractionState::Focused);
+    let border_style = style_fg(theme, "border.base");
+    let width = usize::from(area.width);
+    let inner_width = width.saturating_sub(4);
+
+    let model = state
+        .host
+        .as_ref()
+        .map(|host| host.model.as_str())
+        .unwrap_or("model");
+    let metadata = prompt_metadata(state, model, inner_width);
+    let top_border = format!(
+        "{} {}{}{}",
+        glyphs::PROMPT_ACCENT,
+        glyphs::PROMPT_CORNER,
+        glyphs::PROMPT_HORIZONTAL.repeat(width.saturating_sub(4)),
+        glyphs::PROMPT_CORNER_END
+    );
+    let bottom_border = format!(
+        "{} {}{}{}",
+        glyphs::PROMPT_ACCENT,
+        glyphs::PROMPT_CORNER_BOTTOM,
+        glyphs::PROMPT_HORIZONTAL.repeat(width.saturating_sub(4)),
+        glyphs::PROMPT_CORNER_BOTTOM_END
+    );
+    let mut lines = vec![
+        Line::from(Span::styled(top_border, border_style)),
+        Line::from(vec![
+            Span::styled(
+                format!("{} {}", glyphs::PROMPT_ACCENT, glyphs::PROMPT_VERTICAL),
+                accent_style,
+            ),
+            Span::styled(
+                format!(" {} {}", glyphs::PROMPT_CARET, placeholder),
+                if home {
+                    style_fg(theme, "text.muted")
+                } else {
+                    style_fg(theme, "text.base")
+                },
+            ),
+        ]),
+    ];
+    if area.height >= 3 {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{} {}", glyphs::PROMPT_ACCENT, glyphs::PROMPT_VERTICAL),
+                border_style,
+            ),
+            Span::styled(format!(" {metadata}"), style_fg(theme, "text.muted")),
+        ]));
+    }
+    if area.height >= 4 {
+        lines.push(Line::from(Span::styled(bottom_border, border_style)));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn prompt_metadata(state: &UiState, model: &str, _inner_width: usize) -> String {
+    let left = format!("{model} · auto");
+    let right = match &state.context {
+        Some(context) => match context.source {
+            UsageSource::Reported => {
+                let mut text = format!(
+                    "{}/{}",
+                    compact_tokens(context.tokens),
+                    compact_tokens(context.context_window)
+                );
+                if let Some(percent) = context.used_percent {
+                    text.push_str(&format!(" {percent:.0}%"));
+                }
+                if let Some(cost) = context.cost_usd {
+                    text.push_str(&format!(" · ${cost:.2}"));
+                }
+                text
+            }
+            UsageSource::Estimated => {
+                format!("≈ {} (est.)", compact_tokens(context.tokens))
+            }
+        },
+        None => String::new(),
+    };
+    if right.is_empty() {
+        left
+    } else {
+        format!("{left}    {right}")
+    }
+}
+
+fn draw_hints(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    session: &SessionLayout,
+) {
+    let running = state.active_turn.is_some();
+    let text = match (running, session.compact_hints) {
+        (true, true) => "Enter steer · Esc interrupt",
+        (true, false) => "Enter steer · Ctrl+X Enter queue · Esc interrupt",
+        (false, true) => "Enter send · Ctrl+P commands",
+        (false, false) => "Enter send · Shift+Enter newline · @ files · / commands",
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(text, style_fg(theme, "text.muted"))),
+        session.hints,
+    );
+}
+
+fn draw_status_bar(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    session: &SessionLayout,
+) {
+    let cwd = state
+        .host
+        .as_ref()
+        .map(|host| host.cwd.as_str())
+        .unwrap_or("~");
+    let right = if session.compact_hints {
+        "Ctrl+P"
+    } else {
+        "Ctrl+P commands · Ctrl+X b sidebar · ? help"
+    };
+    let line = Line::from(vec![
+        Span::styled(cwd.to_owned(), style_fg(theme, "text.muted")),
+        Span::raw("  "),
+        Span::styled(right.to_owned(), style_fg(theme, "text.muted")),
+    ]);
+    frame.render_widget(Paragraph::new(line), session.status_bar);
+}
+
+fn draw_sidebar(
+    frame: &mut Frame<'_>,
+    state: &UiState,
+    theme: &ThemeRenderer,
+    area: Rect,
+    hide_decorations: bool,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    frame.render_widget(
+        Block::default().style(style_bg(theme, "background.raised.base")),
+        area,
+    );
+    let padding = 2u16.min(area.width.saturating_sub(1) / 2);
+    let inner = Rect::new(
+        area.x + padding,
+        area.y,
+        area.width.saturating_sub(padding * 2).max(1),
+        area.height,
+    );
+    let mut lines = Vec::new();
+    let title = state
+        .title
+        .as_ref()
+        .and_then(|title| title.text.as_deref())
+        .unwrap_or("New session");
+    lines.push(Line::from(Span::styled(
+        title.to_owned(),
+        style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+    )));
+    if let Some(title) = &state.title
+        && title.status != SessionTitleStatus::Ready
+    {
+        lines.push(Line::from(Span::styled(
+            match title.status {
+                SessionTitleStatus::Pending => "title pending",
+                SessionTitleStatus::Generating => "generating title…",
+                SessionTitleStatus::Ready => "",
+            },
+            style_fg(theme, "text.muted"),
+        )));
+    }
+    lines.push(Line::from(""));
+
+    lines.push(Line::from(Span::styled(
+        "Context",
+        style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+    )));
+    if let Some(context) = &state.context {
+        lines.extend(context_sidebar_lines(context, theme));
+    } else {
+        lines.push(Line::from(Span::styled(
+            "no usage yet",
+            style_fg(theme, "text.muted"),
+        )));
+    }
+    lines.push(Line::from(""));
+
+    lines.push(Line::from(Span::styled(
+        "Todo",
+        style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+    )));
+    if state.todos.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "no todos",
+            style_fg(theme, "text.muted"),
+        )));
+    } else {
+        for todo in state
+            .todos
+            .iter()
+            .take(if hide_decorations { 2 } else { 6 })
+        {
+            let (glyph, style) = match todo.status {
+                TodoStatus::Pending => (glyphs::TODO_PENDING, style_fg(theme, "text.muted")),
+                TodoStatus::InProgress => (
+                    glyphs::TODO_IN_PROGRESS,
+                    style_fg(theme, "text.feedback.warning"),
+                ),
+                TodoStatus::Completed => (glyphs::TODO_COMPLETED, style_fg(theme, "text.faint")),
+                TodoStatus::Cancelled => (glyphs::TODO_CANCELLED, style_fg(theme, "text.faint")),
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!("{glyph} "), style),
+                Span::styled(todo.text.clone(), style),
+            ]));
+        }
+    }
+    lines.push(Line::from(""));
+
+    if !state.files.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "Modified Files",
+            style_fg(theme, "text.base").add_modifier(Modifier::BOLD),
+        )));
+        for file in state
+            .files
+            .iter()
+            .take(if hide_decorations { 2 } else { 8 })
+        {
+            let (status, status_style) = match file.status {
+                FileChangeStatus::Added => ("A", style_fg(theme, "diff.text.added")),
+                FileChangeStatus::Modified => ("M", style_fg(theme, "text.feedback.info")),
+                FileChangeStatus::Deleted => ("D", style_fg(theme, "diff.text.removed")),
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!("{status} "), status_style),
+                Span::styled(file.path.clone(), style_fg(theme, "text.base")),
+                Span::styled(
+                    format!(" +{}", file.added_lines),
+                    style_fg(theme, "diff.text.added"),
+                ),
+                Span::styled(
+                    format!(" -{}", file.removed_lines),
+                    style_fg(theme, "diff.text.removed"),
+                ),
+            ]));
+        }
+    }
+
+    let bottom_height = 1.min(inner.height);
+    let top_height = inner.height.saturating_sub(bottom_height);
+    let top = Rect::new(inner.x, inner.y, inner.width, top_height);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), top);
+    if bottom_height > 0 {
+        let cwd = state
+            .host
+            .as_ref()
+            .map(|host| host.cwd.as_str())
+            .unwrap_or("~");
+        let bottom = Rect::new(inner.x, inner.y + top_height, inner.width, 1);
+        frame.render_widget(
+            Paragraph::new(Span::styled(cwd.to_owned(), style_fg(theme, "text.muted"))),
+            bottom,
+        );
+    }
+}
+
+fn context_sidebar_lines(context: &ContextView, theme: &ThemeRenderer) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    match context.source {
+        UsageSource::Reported => {
+            lines.push(Line::from(Span::styled(
+                format!("{} tokens", context.tokens),
+                style_fg(theme, "text.muted"),
+            )));
+            let mut percent_style = style_fg(theme, "text.muted");
+            if let Some(percent) = context.used_percent {
+                if percent >= 95.0 {
+                    percent_style = style_fg(theme, "text.feedback.error");
+                } else if percent >= 80.0 {
+                    percent_style = style_fg(theme, "text.feedback.warning");
+                }
+                lines.push(Line::from(Span::styled(
+                    format!("{percent:.1}% used"),
+                    percent_style,
+                )));
+            }
+            if let Some(cached) = context.cached_tokens {
+                lines.push(Line::from(Span::styled(
+                    format!("{cached} cached"),
+                    style_fg(theme, "text.muted"),
+                )));
+            }
+            if let Some(cost) = context.cost_usd {
+                lines.push(Line::from(Span::styled(
+                    format!("${cost:.2} spent"),
+                    style_fg(theme, "text.muted"),
+                )));
+            }
+        }
+        UsageSource::Estimated => {
+            lines.push(Line::from(Span::styled(
+                format!("≈ {} tokens (est.)", context.tokens),
+                style_fg(theme, "text.muted"),
+            )));
+        }
+    }
+    lines
+}
+
+fn compact_tokens(tokens: u64) -> String {
+    if tokens >= 1_000_000 {
+        format!("{:.1}M", tokens as f64 / 1_000_000.0)
+    } else if tokens >= 1_000 {
+        format!("{:.0}k", tokens as f64 / 1_000.0)
+    } else {
+        tokens.to_string()
+    }
 }
 
 fn flatten(text: &str) -> String {

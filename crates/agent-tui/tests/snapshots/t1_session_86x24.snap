@@ -1,0 +1,24 @@
+User 请 为 项 目 增 加 说 明 并 运 行 测 试
+
+Assistant
+我 先 检 查 项 目 结 构 。
+
+▎ shell $ cargo test success
+
+
+
+
+
+
+
+
+
+
+
+
+┃ ╭──────────────────────────────────────────────────────────────────────────────────╮
+┃ │ ❯ 输 入 任 务 ……
+┃ │ deepseek-v4.1-flash-1214 · auto    42k/1.0M 33% · $0.12
+┃ ╰──────────────────────────────────────────────────────────────────────────────────╯
+Enter send · Shift+Enter newline · @ files · / commands
+~/code/fulcrum  Ctrl+P commands · Ctrl+X b sidebar · ? help

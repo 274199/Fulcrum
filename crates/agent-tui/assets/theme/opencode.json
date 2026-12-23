@@ -1,0 +1,353 @@
+{
+  "base": {
+    "text": {
+      "base": "#ffffff",
+      "muted": "#808080",
+      "faint": "$text.muted",
+      "selection": "#7699fe",
+      "action": {
+        "primary": {
+          "$selected": "#7699fe",
+          "$focused": "#7699fe",
+          "$disabled": "#808080"
+        },
+        "secondary": {
+          "$focused": "#93a2b7"
+        },
+        "destructive": "#080808"
+      },
+      "formfield": {
+        "$focused": "#7699fe"
+      },
+      "feedback": {
+        "error": "#ef6c6c",
+        "warning": "#f5a742",
+        "success": "#9ee77a",
+        "info": "#7699fe"
+      }
+    },
+    "background": {
+      "base": "#080808",
+      "selection": "#7699fe",
+      "raised": {
+        "base": "#141414",
+        "high": "#202020",
+        "max": "#303030"
+      },
+      "action": {
+        "primary": {
+          "$focused": "#23344b"
+        },
+        "destructive": "#ef6c6c"
+      },
+      "feedback": {
+        "error": "$background.raised.high",
+        "warning": "$background.raised.high",
+        "success": "$background.raised.high",
+        "info": "$background.raised.high"
+      }
+    },
+    "border": {
+      "base": "#484848"
+    },
+    "scrollbar": {
+      "base": "#606060"
+    },
+    "diff": {
+      "text": {
+        "added": "#4fd6be",
+        "removed": "#c53b53",
+        "context": "#828bb8",
+        "hunkHeader": "#828bb8"
+      },
+      "background": {
+        "added": "#20303b",
+        "removed": "#37222c",
+        "context": "#141414"
+      },
+      "highlight": {
+        "added": "#b8db87",
+        "removed": "#e26a75"
+      },
+      "lineNumber": {
+        "text": "#8f8f8f",
+        "background": {
+          "added": "#1b2b34",
+          "removed": "#2d1f26"
+        }
+      }
+    },
+    "syntax": {
+      "comment": "#808080",
+      "keyword": "#9d7cd8",
+      "function": "#fab283",
+      "variable": "#e06c75",
+      "string": "#7fd88f",
+      "number": "#f5a742",
+      "type": "#e5c07b",
+      "operator": "#56b6c2",
+      "punctuation": "#eeeeee"
+    },
+    "markdown": {
+      "text": "#eeeeee",
+      "heading": "#9d7cd8",
+      "link": "#fab283",
+      "linkText": "#56b6c2",
+      "code": "#7fd88f",
+      "blockQuote": "#e5c07b",
+      "emphasis": "#e5c07b",
+      "strong": "#f5a742",
+      "horizontalRule": "#808080",
+      "listItem": "#fab283",
+      "listEnumeration": "#56b6c2",
+      "image": "#fab283",
+      "imageText": "#56b6c2",
+      "codeBlock": "#eeeeee"
+    },
+    "@dialog": {
+      "background": {
+        "base": "$background.raised.base"
+      },
+      "text": {
+        "muted": "$hue.neutral.200"
+      }
+    }
+  },
+  "dark": {
+    "hue": {
+      "gray": {
+        "100": "#ffffff",
+        "200": "#b0b0b0",
+        "300": "#808080",
+        "400": "#444444",
+        "500": "#303030",
+        "600": "#202020",
+        "700": "#141414",
+        "800": "#101010",
+        "900": "#080808"
+      },
+      "blue": {
+        "100": "#f1f4ff",
+        "200": "#93a2b7",
+        "300": "#6d7a8d",
+        "400": "#7699fe",
+        "500": "#426097",
+        "600": "#23344b",
+        "700": "#162333",
+        "800": "#0d1621",
+        "900": "#050a12"
+      },
+      "orange": {
+        "100": "#f6f0eb",
+        "200": "#b09c8d",
+        "300": "#807770",
+        "400": "#ecb081",
+        "500": "#896b50",
+        "600": "#42372c",
+        "700": "#2c241d",
+        "800": "#1b1612",
+        "900": "#0d0907"
+      },
+      "purple": {
+        "100": "#f7f2ff",
+        "200": "#af9eba",
+        "300": "#7d7492",
+        "400": "#a383e2",
+        "500": "#685588",
+        "600": "#3b3347",
+        "700": "#241e2c",
+        "800": "#130f18",
+        "900": "#0c080e"
+      },
+      "red": {
+        "100": "#fff2f2",
+        "200": "#b09492",
+        "300": "#90706f",
+        "400": "#ef6c6c",
+        "500": "#90494a",
+        "600": "#4a2e2e",
+        "700": "#2e1f1f",
+        "800": "#1a1313",
+        "900": "#0d0909"
+      },
+      "green": {
+        "100": "#f1f1f1",
+        "200": "#c5cfc5",
+        "300": "#8f9c8f",
+        "400": "#9ee77a",
+        "500": "#499049",
+        "600": "#2c422c",
+        "700": "#1f2e1f",
+        "800": "#131a13",
+        "900": "#090d09"
+      }
+    }
+  },
+  "light": {
+    "hue": {
+      "gray": {
+        "100": "#ffffff",
+        "200": "#d0d0d0",
+        "300": "#808080",
+        "400": "#595959",
+        "500": "#404040",
+        "600": "#2e2e2e",
+        "700": "#f2f2f2",
+        "800": "#eeeeee",
+        "900": "#e6e6e6"
+      },
+      "blue": {
+        "100": "#f1f4ff",
+        "200": "#93a2b7",
+        "300": "#6d7a8d",
+        "400": "#6c8ffe",
+        "500": "#426097",
+        "600": "#d3ddf8",
+        "700": "#e6ecfb",
+        "800": "#eef2fd",
+        "900": "#f7f9fe"
+      },
+      "orange": {
+        "100": "#fff8f0",
+        "200": "#f0c9a0",
+        "300": "#c38b52",
+        "400": "#d68c27",
+        "500": "#a06c1c",
+        "600": "#f5e5d3",
+        "700": "#f9efe2",
+        "800": "#fcf5ec",
+        "900": "#fefaf5"
+      },
+      "purple": {
+        "100": "#f7f2ff",
+        "200": "#c9b8e0",
+        "300": "#8f77b5",
+        "400": "#9d7cd8",
+        "500": "#6f56a0",
+        "600": "#e8def7",
+        "700": "#f0e9fa",
+        "800": "#f5f0fc",
+        "900": "#faf7fe"
+      },
+      "red": {
+        "100": "#fff2f2",
+        "200": "#f0b4b4",
+        "300": "#d67a7a",
+        "400": "#ec6262",
+        "500": "#b34747",
+        "600": "#f7d8db",
+        "700": "#fbe9ea",
+        "800": "#fdf2f3",
+        "900": "#fef8f8"
+      },
+      "green": {
+        "100": "#f1f1f1",
+        "200": "#b8d8b8",
+        "300": "#7fb37f",
+        "400": "#62ec62",
+        "500": "#3f9f3f",
+        "600": "#d5e5d5",
+        "700": "#e7f2e7",
+        "800": "#f1f8f1",
+        "900": "#f8fbf8"
+      }
+    },
+    "text": {
+      "base": "#101010",
+      "selection": "#6c8ffe",
+      "action": {
+        "primary": {
+          "$selected": "#6c8ffe",
+          "$focused": "#6c8ffe"
+        },
+        "secondary": {
+          "$focused": "#6e7380"
+        },
+        "destructive": "#101010"
+      },
+      "feedback": {
+        "error": "#ec6262",
+        "warning": "#d68c27",
+        "success": "#62ec62",
+        "info": "#6c8ffe"
+      }
+    },
+    "background": {
+      "base": "#ffffff",
+      "selection": "#6c8ffe",
+      "raised": {
+        "base": "#f2f2f2",
+        "high": "#eeeeee",
+        "max": "#e6e6e6"
+      },
+      "action": {
+        "primary": {
+          "$focused": "#d3ddf8"
+        },
+        "destructive": "#ec6262"
+      }
+    },
+    "border": {
+      "base": "#b8b8b8"
+    },
+    "scrollbar": {
+      "base": "#a0a0a0"
+    },
+    "diff": {
+      "text": {
+        "added": "#1e725c",
+        "removed": "#c53b53",
+        "context": "#7086b5",
+        "hunkHeader": "#7086b5"
+      },
+      "background": {
+        "added": "#d5e5d5",
+        "removed": "#f7d8db",
+        "context": "#f2f2f2"
+      },
+      "highlight": {
+        "added": "#4db380",
+        "removed": "#f52a65"
+      },
+      "lineNumber": {
+        "text": "#595959",
+        "background": {
+          "added": "#c5d5c5",
+          "removed": "#e7c8cb"
+        }
+      }
+    },
+    "syntax": {
+      "comment": "#8a8a8a",
+      "keyword": "#d68c27",
+      "function": "#3b7dd8",
+      "variable": "#d1383d",
+      "string": "#3d9a57",
+      "number": "#d68c27",
+      "type": "#b0851f",
+      "operator": "#318795",
+      "punctuation": "#1a1a1a"
+    },
+    "markdown": {
+      "text": "#101010",
+      "heading": "#9d7cd8",
+      "link": "#d68c27",
+      "linkText": "#318795",
+      "code": "#3d9a57",
+      "blockQuote": "#b0851f",
+      "emphasis": "#b0851f",
+      "strong": "#d68c27",
+      "horizontalRule": "#808080",
+      "listItem": "#d68c27",
+      "listEnumeration": "#318795",
+      "image": "#d68c27",
+      "imageText": "#318795",
+      "codeBlock": "#101010"
+    },
+    "@dialog": {
+      "background": {
+        "base": "$background.raised.base"
+      }
+    }
+  }
+}

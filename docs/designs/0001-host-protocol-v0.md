@@ -1,10 +1,13 @@
 # Host 命令/事件契约 v0
 
 > 性质：技术方案（design）  
-> 状态：已接受（accepted）  
+> 状态：已被取代（superseded）  
 > 编号：0001  
-> 最后更新：2026-12-19  
+> 被取代：[0010 Host 命令/事件契约 v1](0010-host-protocol-v1.md)  
+> 最后更新：2026-12-22  
 > 关联：[ADR-0002 共用 Host 接口](../decisions/0002-shared-host-interface.md)、[ADR-0004 Workspace 分层](../decisions/0004-workspace-crate-boundaries.md)、[后端开发计划](../plans/backend/backend-development-plan.md)
+
+> 历史文档：v0 契约已在 I9 冻结为协议 v1，当前契约见 [0010](0010-host-protocol-v1.md)。以下内容仅保留 v0 建立时的设计记录。
 
 本文档记录 `agent-protocol` crate 中已落地的 v0 契约。v0 在 I0 建立，随后在各迭代中按需扩展并保持夹具测试；协议 v1 在 I9 冻结。除 `HostReady` 与会话/状态视图外，I0 尚未实现大多数命令的业务行为。
 

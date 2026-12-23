@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "name": "text_turn",
+  "description": "Plain text turn with reported usage and a Markdown checklist.",
+  "commands": [
+    {
+      "type": "submit_input",
+      "request_id": "req-1",
+      "text": "plan the change",
+      "mode": "send_or_steer"
+    }
+  ],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "input_accepted",
+      "request_id": "req-1",
+      "mode": "send_or_steer"
+    },
+    {
+      "type": "session_title_updated",
+      "title": {
+        "text": "plan the change",
+        "status": "ready"
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "assistant_delta",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "delta": "Plan:\n- [ ] inspect\n- [x] implement"
+    },
+    {
+      "type": "todo_updated",
+      "items": [
+        {
+          "text": "inspect",
+          "status": "pending"
+        },
+        {
+          "text": "implement",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "type": "context_updated",
+      "context": {
+        "tokens": 140,
+        "used_percent": 0.109375,
+        "source": "reported",
+        "context_window": 128000,
+        "cached_tokens": 0,
+        "cost_usd": null
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 1200,
+      "tokens_per_second": 80.0
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

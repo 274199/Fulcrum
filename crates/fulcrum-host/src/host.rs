@@ -1,6 +1,7 @@
 //! Host actor: command handling, session history, turn tasks, and client event channel.
 
 use crate::agent::{AgentRuntime, SteerInbox, TurnFinished, TurnInput, run_turn};
+use crate::completion::complete_files;
 use crate::config::{AgentConfig, RuntimeConfig, ToolsConfig};
 use crate::model::{ChatMessage, ModelClient};
 use crate::tools::{ApprovalOutcome, ToolRegistry};
@@ -8,7 +9,7 @@ use crate::tracker::FileTracker;
 use agent_protocol::{
     ApprovalDecision, ApprovalId, ApprovalRequestView, ErrorCategory, FileChangeView, HostCommand,
     HostErrorView, HostEvent, HostInfo, QueuedInputView, RequestErrorView, SessionId,
-    SessionTitleStatus, SessionTitleView, SubmitMode, TurnId,
+    SessionTitleStatus, SessionTitleView, SubmitMode, TodoItem, TurnId,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -57,6 +58,7 @@ impl HostSettings {
     pub fn host_info(&self) -> HostInfo {
         HostInfo {
             version: self.version.clone(),
+            protocol_version: agent_protocol::PROTOCOL_VERSION,
             cwd: friendly_path(&self.project_root),
             model: self.model_name.clone(),
             context_window: self.context_window,
@@ -181,6 +183,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
         let mut tracker_deadline: Option<tokio::time::Instant> = None;
         let mut emitted_changes: Vec<FileChangeView> = Vec::new();
         let mut last_tracker_error: Option<String> = None;
+        let todos: Arc<Mutex<Vec<TodoItem>>> = Arc::new(Mutex::new(Vec::new()));
 
         loop {
             tokio::select! {
@@ -266,6 +269,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 approval_tx: approval_tx.clone(),
                                 steer_inbox,
                                 tracker_tx: tracker_tx.clone(),
+                                todos: todos.clone(),
                             };
                             let done_tx = done_tx.clone();
                             tokio::spawn(async move {
@@ -343,8 +347,10 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 reset_tracker(&tracker, &event_tx).await;
                                 session_number += 1;
                                 session_id = SessionId::new(format!("session-{session_number}"));
+                                todos.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
                                 let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
                                 let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: Vec::new() }).await;
+                                let _ = event_tx.send(HostEvent::TodoUpdated { items: Vec::new() }).await;
                                 if !emitted_changes.is_empty() {
                                     emitted_changes.clear();
                                     let _ = event_tx.send(HostEvent::FileChangesUpdated { files: Vec::new() }).await;
@@ -370,7 +376,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 let cancel = CancellationToken::new();
                                 let steer_inbox = Arc::new(SteerInbox::default());
                                 active = Some(ActiveTurn { turn_id: turn_id.clone(), cancel: cancel.clone(), steer_inbox: steer_inbox.clone() });
-                                let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history[..=user_index].to_vec(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone() };
+                                let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history[..=user_index].to_vec(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone(), todos: todos.clone() };
                                 let done_tx = done_tx.clone();
                                 tokio::spawn(async move { let finished = run_turn(input).await; let _ = done_tx.send(finished).await; });
                             } else {
@@ -416,8 +422,30 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                                 }
                             }
                         }
-                        other => {
-                            tracing::warn!(command = other.kind(), "command is not implemented yet");
+                        HostCommand::RequestFileCompletions { request_id, query } => {
+                            let root = agent_runtime.project_root.clone();
+                            let limit = agent_runtime.tools.search_limit.clamp(1, 100);
+                            let timeout = Duration::from_secs(
+                                agent_runtime.tools.search_timeout_seconds.max(1),
+                            );
+                            let result = tokio::task::spawn_blocking(move || {
+                                complete_files(&root, &query, limit, timeout)
+                            })
+                            .await;
+                            let (candidates, truncated) = match result {
+                                Ok(result) => (result.candidates, result.truncated),
+                                Err(error) => {
+                                    tracing::warn!(%error, "file completion task failed");
+                                    (Vec::new(), false)
+                                }
+                            };
+                            let _ = event_tx
+                                .send(HostEvent::FileCompletionsUpdated {
+                                    request_id,
+                                    candidates,
+                                    truncated,
+                                })
+                                .await;
                         }
                     }
                 }
@@ -461,8 +489,10 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         reset_tracker(&tracker, &event_tx).await;
                         session_number += 1;
                         session_id = SessionId::new(format!("session-{session_number}"));
+                        todos.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
                         let _ = event_tx.send(HostEvent::SessionReset { request_id }).await;
                         let _ = event_tx.send(HostEvent::QueuedInputsUpdated { items: Vec::new() }).await;
+                        let _ = event_tx.send(HostEvent::TodoUpdated { items: Vec::new() }).await;
                         if !emitted_changes.is_empty() {
                             emitted_changes.clear();
                             let _ = event_tx.send(HostEvent::FileChangesUpdated { files: Vec::new() }).await;
@@ -478,7 +508,7 @@ pub fn spawn_host(settings: HostSettings) -> HostHandle {
                         history.push(ChatMessage::user(queued.text));
                         let _ = event_tx.send(HostEvent::TurnStarted { session_id: session_id.clone(), turn_id: turn_id.clone() }).await;
                         let cancel = CancellationToken::new(); let steer_inbox = Arc::new(SteerInbox::default()); active = Some(ActiveTurn { turn_id: turn_id.clone(), cancel: cancel.clone(), steer_inbox: steer_inbox.clone() });
-                        let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history.clone(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone() };
+                        let input = TurnInput { runtime: agent_runtime.clone(), session_id: session_id.clone(), turn_id, history: history.clone(), cancel, event_tx: event_tx.clone(), approval_tx: approval_tx.clone(), steer_inbox, tracker_tx: tracker_tx.clone(), todos: todos.clone() };
                         let done_tx = done_tx.clone(); tokio::spawn(async move { let finished = run_turn(input).await; let _ = done_tx.send(finished).await; });
                     }
                 }

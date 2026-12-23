@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "name": "tool_read",
+  "description": "Successful read tool block followed by an error tool block.",
+  "commands": [],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-read-1",
+      "tool_name": "read",
+      "summary": "src/main.rs"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-read-1",
+        "tool_name": "read",
+        "status": "success",
+        "duration_ms": 3,
+        "summary": "src/main.rs",
+        "stats": {
+          "added_lines": null,
+          "removed_lines": null,
+          "file_count": null,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "read",
+          "content": "1: fn main() {\n2:     println!(\"hi\");\n3: }",
+          "line_range": {
+            "start": 1,
+            "end": 3
+          }
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-read-2",
+      "tool_name": "read",
+      "summary": "missing.txt"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-read-2",
+        "tool_name": "read",
+        "status": "error",
+        "duration_ms": 2,
+        "summary": "missing.txt",
+        "stats": {
+          "added_lines": null,
+          "removed_lines": null,
+          "file_count": null,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "empty"
+        },
+        "error": "file not found: missing.txt"
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 800,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # AGENTS.md — Fulcrum
 
-Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。workspace 分为 `agent-protocol`（共享命令/事件契约）、`fulcrum-host`（全部 Host 后端）和 `fulc`（组合根与 `fulc-headless` 开发入口）；`crates/agent-tui` 在 TUI 阶段加入（ADR-0004）。后端 I0–I8 已完成，下一迭代为 I9（端到端验收与 TUI 交接，待开始）；其余进度见 `docs/plans/README.md`。
+Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。workspace 分为 `agent-protocol`（共享命令/事件契约）、`fulcrum-host`（全部 Host 后端）和 `fulc`（组合根与 `fulc-headless` 开发入口）；`crates/agent-tui` 在 TUI 阶段加入（ADR-0004）。后端 I0–I9 实现、自动化验收与协议 v1/TUI 交接已完成；真实模型手工验收待本地配置与 `FULCRUM_API_KEY` 后执行。其余进度见 `docs/plans/README.md`。
 
 ## 事实源
 
@@ -26,7 +26,8 @@ Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64
 
 - 提交前在 workspace 根目录运行并通过：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`。
 - 聚焦测试：`cargo test -p agent-protocol`、`cargo test -p fulcrum-host`、`cargo test -p fulc`。
-- 开发客户端帮助：`cargo run -p fulc --bin fulc-headless -- --help`；运行需要配置文件与 `FULCRUM_API_KEY`；支持输入提示、审批 `y`/其他取消、Ctrl+C 中断、`quit`/EOF。
+- 开发客户端帮助：`cargo run -p fulc --bin fulc-headless -- --help`；运行需要配置文件与 `FULCRUM_API_KEY`；支持普通输入/运行中 steer、`/queue <text>`、`/retry`、`/new`、审批 `y`/其他取消、Ctrl+C 中断、`quit`/EOF。
+- 协议 v1 与夹具交接：`docs/designs/0010-host-protocol-v1.md`；夹具在 `crates/agent-protocol/tests/fixtures/v1/`；回放示例 `cargo run -p fulc --example replay_fixture -- <scenario.json>`。
 - Shell 集成测试需要真实 Git Bash：`cargo test -p fulcrum-host --test shell`。
 - 真实模型冒烟（不计入默认测试，需要真实配置与 `FULCRUM_API_KEY`）：`cargo test -p fulcrum-host --test real_model_smoke -- --ignored --nocapture`。
 

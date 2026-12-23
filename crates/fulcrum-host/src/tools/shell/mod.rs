@@ -207,6 +207,7 @@ async fn execute_with_env(
         cancel: ctx.cancellation_token().clone(),
         env: environment,
         capture_limit: runtime.max_capture_bytes,
+        output_handler: ctx.output_handler().cloned(),
     })
     .await;
 

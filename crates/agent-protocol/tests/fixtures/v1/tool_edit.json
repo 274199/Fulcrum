@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "name": "tool_edit",
+  "description": "Successful edit tool result with structured diff.",
+  "commands": [],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-edit-1",
+      "tool_name": "edit",
+      "summary": "src/main.rs"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-edit-1",
+        "tool_name": "edit",
+        "status": "success",
+        "duration_ms": 12,
+        "summary": "src/main.rs",
+        "stats": {
+          "added_lines": 1,
+          "removed_lines": 1,
+          "file_count": 1,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "diff",
+          "files": [
+            {
+              "path": "src/main.rs",
+              "old_path": null,
+              "status": "modified",
+              "added_lines": 1,
+              "removed_lines": 1,
+              "binary": false,
+              "too_large": false,
+              "hunks": [
+                {
+                  "header": "@@ -1,2 +1,2 @@",
+                  "old_start": 1,
+                  "old_lines": 2,
+                  "new_start": 1,
+                  "new_lines": 2,
+                  "lines": [
+                    {
+                      "kind": "context",
+                      "old_line": 1,
+                      "new_line": 1,
+                      "content": "fn main() {"
+                    },
+                    {
+                      "kind": "removed",
+                      "old_line": 2,
+                      "new_line": null,
+                      "content": "    old();"
+                    },
+                    {
+                      "kind": "added",
+                      "old_line": null,
+                      "new_line": 2,
+                      "content": "    new();"
+                    }
+                  ]
+                }
+              ],
+              "notice": null
+            }
+          ]
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "file_changes_updated",
+      "files": [
+        {
+          "path": "src/main.rs",
+          "status": "modified",
+          "added_lines": 1,
+          "removed_lines": 1
+        }
+      ]
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 800,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

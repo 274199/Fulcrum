@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "name": "session_context_limit",
+  "description": "Session reset and context-length failure event shape.",
+  "commands": [
+    {
+      "type": "new_session",
+      "request_id": "req-new"
+    }
+  ],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "session_reset",
+      "request_id": "req-new"
+    },
+    {
+      "type": "queued_inputs_updated",
+      "items": []
+    },
+    {
+      "type": "todo_updated",
+      "items": []
+    },
+    {
+      "type": "file_changes_updated",
+      "files": []
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-2",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "error",
+      "error": {
+        "category": "context_length_exceeded",
+        "message": "上下文已满，请新建会话或缩小任务范围",
+        "retryable": false,
+        "details": "maximum context length exceeded"
+      }
+    },
+    {
+      "type": "completed",
+      "session_id": "session-2",
+      "turn_id": "turn-1",
+      "status": "failed"
+    }
+  ]
+}

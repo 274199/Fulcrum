@@ -548,9 +548,9 @@ SSE 中的 Tool Call 可能被拆分为多个片段。
 
 第一版不提供 `todowrite` / `todoread` 等 Todo 工具（参考 OpenCode 但不在本版工具集内）。
 
-当助手文本出现 Markdown Checklist，例如 `- [ ]`、`- [x]`，TUI 解析并展示在主界面 Sidebar 的 Todo Pane。
+当助手文本出现 Markdown Checklist，例如 `- [ ]`、`- [x]`，由 Host 解析并通过 `TodoUpdated` 事件推送，TUI 只负责展示在主界面 Sidebar 的 Todo Pane。
 
-- 提取规则：默认取最近一条包含 Checklist 的 assistant 消息中的全部条目；在该消息流式结束或 Turn 结束时解析；解析失败保留上一版，不影响对话或工具执行。
+- 提取规则：默认取最近一条包含 Checklist 的 assistant 消息中的全部条目；Host 在该消息结束时解析，解析失败或消息不含 Checklist 时保留上一版，不影响对话或工具执行。`NewSession` 清空 Todo 状态。
 - 状态映射：`- [ ]` pending、`- [x]`/`- [X]` completed；若文本含 in_progress/cancelled 标记（如 `[~]`/`[-]`）则按进行中/取消展示（仅展示语义）。
 - Todo 是对话内容的展示性提取，不是执行事实；不根据勾选状态判断任务是否完成。
 - 不要求模型必须使用 Todo；不额外维护一套与对话冲突的任务状态。

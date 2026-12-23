@@ -1,7 +1,7 @@
 use agent_protocol::{
     ApprovalDecision, AssistantFinishReason, CompletionStatus, ErrorCategory, HostCommand,
-    HostEvent, RequestId, SessionTitleStatus, SubmitMode, ToolName, ToolResultBody, ToolRunStatus,
-    TurnId, UsageSource,
+    HostEvent, RequestId, SessionTitleStatus, SubmitMode, TodoItem, TodoStatus, ToolName,
+    ToolResultBody, ToolRunStatus, TurnId, UsageSource,
 };
 use fulcrum_host::config::{AgentConfig, RuntimeConfig, ToolsConfig};
 use fulcrum_host::host::{HostHandle, HostSettings, spawn_host};
@@ -1834,5 +1834,278 @@ async fn follow_up_turn_persists_history_and_prefers_fulcrum_md_instructions() {
     assert_eq!(messages[1]["content"], "first prompt");
     assert_eq!(messages[2]["content"], "First answer");
     assert_eq!(messages[3]["content"], "second prompt");
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn shell_tool_streams_tool_output_before_tool_finished() {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    mount_sse_script(
+        &server,
+        vec![
+            tool_call_sse(
+                "",
+                &[(
+                    "call_stream",
+                    "shell",
+                    "{\"command\":\"echo streamed-output\",\"timeout\":5000}",
+                )],
+            ),
+            text_sse("streamed done", None),
+        ],
+    )
+    .await;
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+
+    submit(&host, "print output").await;
+    let mut events = Vec::new();
+    wait_for_completed(&mut host, &mut events).await;
+
+    let started = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                HostEvent::ToolCallStarted {
+                    tool_name: ToolName::Shell,
+                    ..
+                }
+            )
+        })
+        .expect("tool started");
+    let first_output = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                HostEvent::ToolOutput { tool_call_id, .. } if tool_call_id.as_str() == "call_stream"
+            )
+        })
+        .expect("streamed tool output");
+    let finished = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                HostEvent::ToolFinished { result, .. }
+                    if result.tool_name == ToolName::Shell
+                        && result.tool_call_id.as_str() == "call_stream"
+            )
+        })
+        .expect("tool finished");
+    assert!(
+        started < first_output && first_output < finished,
+        "{events:?}"
+    );
+
+    let streamed: String = events
+        .iter()
+        .filter_map(|event| match event {
+            HostEvent::ToolOutput {
+                tool_call_id,
+                chunk,
+            } if tool_call_id.as_str() == "call_stream" => Some(chunk.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(streamed.contains("streamed-output"), "{streamed:?}");
+
+    let final_output = events
+        .iter()
+        .find_map(|event| match event {
+            HostEvent::ToolFinished { result, .. } if result.tool_name == ToolName::Shell => {
+                match &result.body {
+                    ToolResultBody::Shell { output, .. } => Some(output.as_str()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .expect("shell body");
+    assert!(final_output.contains("streamed-output"), "{final_output:?}");
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn todo_updated_comes_from_latest_checklist_and_resets_with_session() {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    mount_sse_script(
+        &server,
+        vec![
+            text_sse("Plan:\n- [ ] inspect\n- [x] implement", None),
+            text_sse("No checklist in this answer.", None),
+            text_sse("- [~] verify\n- [-] deploy", None),
+        ],
+    )
+    .await;
+    let mut host = start_host(settings(&server, temp.path(), 5, 2_000)).await;
+
+    submit(&host, "plan the work").await;
+    let mut events = Vec::new();
+    wait_for_completed(&mut host, &mut events).await;
+    assert!(events.iter().any(|event| matches!(
+        event,
+        HostEvent::TodoUpdated { items }
+            if *items == vec![
+                TodoItem { text: "inspect".to_owned(), status: TodoStatus::Pending },
+                TodoItem { text: "implement".to_owned(), status: TodoStatus::Completed },
+            ]
+    )));
+
+    submit(&host, "follow up").await;
+    let mut follow_up = Vec::new();
+    wait_for_completed(&mut host, &mut follow_up).await;
+    assert!(
+        follow_up
+            .iter()
+            .all(|event| !matches!(event, HostEvent::TodoUpdated { .. })),
+        "a message without a checklist must retain the previous todo state: {follow_up:?}"
+    );
+
+    submit(&host, "update plan").await;
+    let mut updated = Vec::new();
+    wait_for_completed(&mut host, &mut updated).await;
+    assert!(updated.iter().any(|event| matches!(
+        event,
+        HostEvent::TodoUpdated { items }
+            if *items == vec![
+                TodoItem { text: "verify".to_owned(), status: TodoStatus::InProgress },
+                TodoItem { text: "deploy".to_owned(), status: TodoStatus::Cancelled },
+            ]
+    )));
+
+    let request_id = RequestId::from("req-new-session-todos");
+    host.send(HostCommand::NewSession {
+        request_id: request_id.clone(),
+    })
+    .await
+    .expect("new session");
+    let mut reset_events = Vec::new();
+    wait_for(
+        &mut host,
+        &mut reset_events,
+        |event| matches!(event, HostEvent::TodoUpdated { items } if items.is_empty()),
+    )
+    .await;
+    assert!(reset_events.iter().any(|event| matches!(
+        event,
+        HostEvent::SessionReset { request_id: id } if *id == request_id
+    )));
+    assert!(host.shutdown().await.is_ok());
+}
+
+#[tokio::test]
+async fn acceptance_scenario_uses_all_seven_tools_in_one_session() {
+    let server = MockServer::start().await;
+    let temp = tempfile::tempdir().expect("tempdir");
+    std::fs::write(temp.path().join("hello.txt"), "hello\n").expect("write hello");
+    let patch_args = json!({
+        "patchText": "*** Begin Patch\n*** Add File: patch.txt\n+patched\n*** End Patch"
+    })
+    .to_string();
+    mount_sse_script(
+        &server,
+        vec![
+            tool_call_sse(
+                "",
+                &[
+                    ("call_read", "read", "{\"path\":\"hello.txt\"}"),
+                    ("call_glob", "glob", "{\"pattern\":\"**/*.txt\"}"),
+                    (
+                        "call_grep",
+                        "grep",
+                        "{\"pattern\":\"hello\",\"path\":\".\"}",
+                    ),
+                ],
+            ),
+            tool_call_sse(
+                "",
+                &[
+                    (
+                        "call_edit",
+                        "edit",
+                        "{\"path\":\"hello.txt\",\"oldString\":\"hello\",\"newString\":\"world\"}",
+                    ),
+                    (
+                        "call_write",
+                        "write",
+                        "{\"path\":\"new.txt\",\"content\":\"new\\n\"}",
+                    ),
+                ],
+            ),
+            tool_call_sse(
+                "",
+                &[
+                    ("call_patch", "patch", patch_args.as_str()),
+                    (
+                        "call_shell",
+                        "shell",
+                        "{\"command\":\"echo shell-ok\",\"timeout\":5000}",
+                    ),
+                ],
+            ),
+            text_sse("All seven tools completed.", None),
+        ],
+    )
+    .await;
+    let mut host = start_host(settings(&server, temp.path(), 8, 4_000)).await;
+
+    submit(&host, "exercise all tools").await;
+    let mut events = Vec::new();
+    wait_for_completed(&mut host, &mut events).await;
+
+    assert!(matches!(
+        events.last(),
+        Some(HostEvent::Completed {
+            status: CompletionStatus::Completed,
+            ..
+        })
+    ));
+    let mut successful_tools = Vec::new();
+    for event in &events {
+        if let HostEvent::ToolFinished { result, .. } = event {
+            if result.status == ToolRunStatus::Success
+                && !successful_tools.contains(&result.tool_name)
+            {
+                successful_tools.push(result.tool_name);
+            }
+        }
+    }
+    for tool in [
+        ToolName::Read,
+        ToolName::Glob,
+        ToolName::Grep,
+        ToolName::Edit,
+        ToolName::Write,
+        ToolName::Patch,
+        ToolName::Shell,
+    ] {
+        assert!(
+            successful_tools.contains(&tool),
+            "missing success for {tool:?}"
+        );
+    }
+    let streamed: String = events
+        .iter()
+        .filter_map(|event| match event {
+            HostEvent::ToolOutput { chunk, .. } => Some(chunk.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(streamed.contains("shell-ok"), "{streamed:?}");
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("hello.txt")).expect("hello"),
+        "world\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("new.txt")).expect("new"),
+        "new\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("patch.txt")).expect("patch"),
+        "patched\n"
+    );
     assert!(host.shutdown().await.is_ok());
 }

@@ -7,13 +7,13 @@ use crate::model::{
 };
 use crate::prompt::build_system_prompt;
 use crate::tools::{
-    ApprovalHandler, ApprovalOutcome, ApprovalPrompt, ToolContext, ToolRegistry, ToolResult,
-    ToolStatus,
+    ApprovalHandler, ApprovalOutcome, ApprovalPrompt, OutputHandler, ToolContext, ToolRegistry,
+    ToolResult, ToolStatus,
 };
 use agent_protocol::{
     AssistantFinishReason, CompletionStatus, ContextView, ErrorCategory, HostErrorView, HostEvent,
-    MessageId, SessionId, ToolCallId, ToolName, ToolResultBody, ToolResultView, ToolRunStatus,
-    ToolStats, TurnId, UsageSource,
+    MessageId, SessionId, TodoItem, TodoStatus, ToolCallId, ToolName, ToolResultBody,
+    ToolResultView, ToolRunStatus, ToolStats, TurnId, UsageSource,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -109,6 +109,7 @@ pub(crate) struct TurnInput {
     pub approval_tx: mpsc::Sender<InternalApprovalRequest>,
     pub steer_inbox: Arc<SteerInbox>,
     pub tracker_tx: mpsc::Sender<()>,
+    pub todos: Arc<Mutex<Vec<TodoItem>>>,
 }
 
 struct ApprovalBridge {
@@ -116,6 +117,25 @@ struct ApprovalBridge {
     turn_id: TurnId,
     tool_call_id: ToolCallId,
     approval_tx: mpsc::Sender<InternalApprovalRequest>,
+}
+
+struct ToolOutputBridge {
+    tool_call_id: ToolCallId,
+    event_tx: mpsc::Sender<HostEvent>,
+}
+
+impl OutputHandler for ToolOutputBridge {
+    fn output_chunk(&self, chunk: &str) {
+        if chunk.is_empty() {
+            return;
+        }
+        // Streaming output is best-effort and coalescible; never block the tool runtime or drop
+        // the authoritative final result when the client event channel is temporarily full.
+        let _ = self.event_tx.try_send(HostEvent::ToolOutput {
+            tool_call_id: self.tool_call_id.clone(),
+            chunk: chunk.to_owned(),
+        });
+    }
 }
 
 impl ApprovalHandler for ApprovalBridge {
@@ -155,6 +175,7 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
         approval_tx,
         steer_inbox,
         tracker_tx,
+        todos,
     } = input;
 
     let system_prompt = build_system_prompt(&runtime.project_root, &runtime.runtime);
@@ -285,6 +306,22 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
         }
 
         let response = accumulator.finish();
+        if let Some(items) = parse_todo_checklist(&response.text) {
+            let changed = {
+                let mut current = todos
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if *current == items {
+                    false
+                } else {
+                    *current = items.clone();
+                    true
+                }
+            };
+            if changed {
+                let _ = event_tx.send(HostEvent::TodoUpdated { items }).await;
+            }
+        }
         let tokens_per_second = tokens_per_second(response.usage, model_duration);
         let context = context_view(
             response.usage,
@@ -394,6 +431,10 @@ pub(crate) async fn run_turn(input: TurnInput) -> TurnFinished {
                             turn_id: turn_id.clone(),
                             tool_call_id: protocol_call_id.clone(),
                             approval_tx: approval_tx.clone(),
+                        }))
+                        .with_output_handler(Arc::new(ToolOutputBridge {
+                            tool_call_id: protocol_call_id.clone(),
+                            event_tx: event_tx.clone(),
                         }));
                         runtime
                             .registry
@@ -776,4 +817,74 @@ struct ShellResultPayload {
     wall_time_seconds: f64,
     #[serde(default)]
     error: Option<String>,
+}
+
+/// Extracts Markdown checklist items from an assistant message. Returns `None` when the message
+/// contains no checklist so the previous display state is retained.
+fn parse_todo_checklist(text: &str) -> Option<Vec<TodoItem>> {
+    let mut items = Vec::new();
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let Some(marker) = trimmed.chars().next() else {
+            continue;
+        };
+        if !matches!(marker, '-' | '*' | '+') {
+            continue;
+        }
+        let rest = trimmed[marker.len_utf8()..].trim_start();
+        let bytes = rest.as_bytes();
+        if bytes.len() < 3 || bytes[0] != b'[' || bytes[2] != b']' {
+            continue;
+        }
+        let status = match bytes[1] {
+            b' ' => TodoStatus::Pending,
+            b'x' | b'X' => TodoStatus::Completed,
+            b'~' => TodoStatus::InProgress,
+            b'-' => TodoStatus::Cancelled,
+            _ => continue,
+        };
+        let item_text = rest[3..].trim();
+        if item_text.is_empty() {
+            continue;
+        }
+        items.push(TodoItem {
+            text: item_text.to_owned(),
+            status,
+        });
+    }
+    (!items.is_empty()).then_some(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_markdown_checklist_statuses_in_order() {
+        let text = "Plan:\n- [ ] inspect\n* [x] implement\n+ [~] test\n  - [-] deploy\n```md\n- [ ] ignored in fence\n```\n- [ ] verify";
+        let items = parse_todo_checklist(text).expect("checklist");
+        let summary: Vec<(&str, TodoStatus)> = items
+            .iter()
+            .map(|item| (item.text.as_str(), item.status))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("inspect", TodoStatus::Pending),
+                ("implement", TodoStatus::Completed),
+                ("test", TodoStatus::InProgress),
+                ("deploy", TodoStatus::Cancelled),
+                ("verify", TodoStatus::Pending),
+            ]
+        );
+        assert!(parse_todo_checklist("no checklist here").is_none());
+    }
 }

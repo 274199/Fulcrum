@@ -120,6 +120,11 @@ pub trait ApprovalHandler: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = ApprovalOutcome> + Send + 'a>>;
 }
 
+/// Non-blocking sink for incremental tool output. Implementations must not block the tool runtime.
+pub trait OutputHandler: Send + Sync {
+    fn output_chunk(&self, chunk: &str);
+}
+
 /// Shared, owned execution context passed to tool implementations.
 #[derive(Clone)]
 pub struct ToolContext {
@@ -129,6 +134,7 @@ pub struct ToolContext {
     runtime: Option<RuntimeConfig>,
     cancel: CancellationToken,
     approval_handler: Option<Arc<dyn ApprovalHandler>>,
+    output_handler: Option<Arc<dyn OutputHandler>>,
 }
 
 impl fmt::Debug for ToolContext {
@@ -139,6 +145,7 @@ impl fmt::Debug for ToolContext {
             .field("max_model_output_bytes", &self.max_model_output_bytes)
             .field("has_runtime", &self.runtime.is_some())
             .field("has_approval_handler", &self.approval_handler.is_some())
+            .field("has_output_handler", &self.output_handler.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -157,6 +164,7 @@ impl ToolContext {
             runtime: None,
             cancel,
             approval_handler: None,
+            output_handler: None,
         }
     }
 
@@ -172,6 +180,7 @@ impl ToolContext {
             runtime: Some(config.runtime.clone()),
             cancel,
             approval_handler: None,
+            output_handler: None,
         }
     }
 
@@ -187,12 +196,21 @@ impl ToolContext {
         self
     }
 
+    pub fn with_output_handler(mut self, handler: Arc<dyn OutputHandler>) -> Self {
+        self.output_handler = Some(handler);
+        self
+    }
+
     pub(crate) fn runtime(&self) -> Option<&RuntimeConfig> {
         self.runtime.as_ref()
     }
 
     pub(crate) fn approval_handler(&self) -> Option<&Arc<dyn ApprovalHandler>> {
         self.approval_handler.as_ref()
+    }
+
+    pub(crate) fn output_handler(&self) -> Option<&Arc<dyn OutputHandler>> {
+        self.output_handler.as_ref()
     }
 
     pub fn project_root(&self) -> &Path {

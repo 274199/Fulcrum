@@ -445,3 +445,140 @@ fn logs_are_redacted_and_do_not_include_conversation_or_command_output() {
         );
     }
 }
+
+#[test]
+fn retry_command_replays_the_last_failed_turn() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("test runtime");
+    let server = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .respond_with(
+                ResponseTemplate::new(401)
+                    .insert_header("content-type", "application/json")
+                    .set_body_string("{\"error\":{\"message\":\"bad key\"}}"),
+            )
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        let body = concat!(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Recovered reply\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(body),
+            )
+            .with_priority(2)
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("project");
+    std::fs::create_dir_all(&root).expect("create project");
+    std::fs::write(
+        root.join("fulcrum.toml"),
+        format!(
+            "[model]\nbase_url = \"{}/v1\"\napi_key = \"\"\nmodel = \"test-model\"\ncontext_window = 128000\n\n[agent]\nmax_iterations = 5\n",
+            server.uri()
+        ),
+    )
+    .expect("write config");
+    let log_dir = temp.path().join("logs");
+
+    let mut child = Command::new(BIN)
+        .args(["--cwd", root.to_str().expect("utf8 path")])
+        .env_remove("FULCRUM_API_KEY")
+        .env_remove("RUST_LOG")
+        .env("FULCRUM_LOG_DIR", &log_dir)
+        .env("FULCRUM_API_KEY", "sk-headless-retry-secret")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn fulc-headless");
+
+    let mut stdin = child.stdin.take().expect("stdin");
+    let stdout = child.stdout.take().expect("stdout");
+    let stderr = child.stderr.take().expect("stderr");
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout_thread = thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let stderr_thread = thread::spawn(move || {
+        let mut text = String::new();
+        let mut stderr = stderr;
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+
+    let mut collected = Vec::new();
+    recv_line_until(&rx, &mut collected, Duration::from_secs(10), |line| {
+        line.contains("Headless developer client")
+    });
+    stdin.write_all(b"please retry me\n").expect("write prompt");
+    stdin.flush().expect("flush prompt");
+    let first = recv_line_until(&rx, &mut collected, Duration::from_secs(10), |line| {
+        line.starts_with("[completed:")
+    });
+    assert_eq!(first, "[completed: failed]");
+
+    stdin.write_all(b"/retry\n").expect("write retry");
+    stdin.flush().expect("flush retry");
+    let second = recv_line_until(&rx, &mut collected, Duration::from_secs(10), |line| {
+        line.starts_with("[completed:")
+    });
+    assert_eq!(second, "[completed: completed]");
+    assert!(
+        collected.iter().any(|line| line == "Recovered reply"),
+        "retried assistant reply missing: {collected:#?}"
+    );
+
+    stdin.write_all(b"quit\n").expect("write quit");
+    stdin.flush().expect("flush quit");
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("fulc-headless did not exit after quit; collected: {collected:#?}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let stderr_text = stderr_thread.join().expect("stderr thread");
+    assert!(status.success(), "stderr: {stderr_text}");
+    stdout_thread.join().expect("stdout thread");
+
+    let requests = runtime
+        .block_on(server.received_requests())
+        .expect("received requests");
+    assert_eq!(requests.len(), 2);
+    let body: serde_json::Value =
+        serde_json::from_slice(&requests[1].body).expect("request body JSON");
+    let users: Vec<&str> = body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    assert_eq!(users, vec!["please retry me"]);
+}

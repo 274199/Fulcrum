@@ -3,8 +3,10 @@
 //! On Windows this uses a suspended `CreateProcessW`, assigns the process to a Job Object with
 //! `KILL_ON_JOB_CLOSE`, then resumes the primary thread. Only this module touches Win32 handles.
 
+use crate::tools::OutputHandler;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -18,6 +20,62 @@ pub(crate) struct ProcessRequest {
     /// Complete child environment (already filtered of model API keys by `shell`).
     pub env: Vec<(OsString, OsString)>,
     pub capture_limit: usize,
+    pub output_handler: Option<Arc<dyn OutputHandler>>,
+}
+
+/// Incremental UTF-8 decoder that preserves incomplete trailing sequences across pipe chunks.
+pub(crate) struct Utf8StreamDecoder {
+    pending: Vec<u8>,
+}
+
+impl Utf8StreamDecoder {
+    pub(crate) fn new() -> Self {
+        Self {
+            pending: Vec::new(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> String {
+        self.pending.extend_from_slice(bytes);
+        let mut decoded = String::new();
+        loop {
+            match std::str::from_utf8(&self.pending) {
+                Ok(text) => {
+                    decoded.push_str(text);
+                    self.pending.clear();
+                    break;
+                }
+                Err(error) => {
+                    let valid = error.valid_up_to();
+                    if valid > 0 {
+                        if let Ok(text) = std::str::from_utf8(&self.pending[..valid]) {
+                            decoded.push_str(text);
+                        }
+                        self.pending.drain(..valid);
+                        continue;
+                    }
+                    if let Some(invalid_len) = error.error_len() {
+                        decoded.push('\u{FFFD}');
+                        let consume = invalid_len.min(self.pending.len()).max(1);
+                        self.pending.drain(..consume);
+                        continue;
+                    }
+                    // Incomplete trailing multibyte sequence: wait for the next chunk.
+                    break;
+                }
+            }
+        }
+        decoded
+    }
+
+    pub(crate) fn finish(&mut self) -> String {
+        if self.pending.is_empty() {
+            return String::new();
+        }
+        let decoded = String::from_utf8_lossy(&self.pending).into_owned();
+        self.pending.clear();
+        decoded
+    }
 }
 
 pub(crate) struct ProcessOutcome {
@@ -78,7 +136,7 @@ pub(crate) async fn run_process(request: ProcessRequest) -> ProcessOutcome {
 
 #[cfg(windows)]
 mod windows {
-    use super::{ProcessOutcome, ProcessRequest};
+    use super::{ProcessOutcome, ProcessRequest, Utf8StreamDecoder};
     use std::ffi::{OsStr, OsString};
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
@@ -203,6 +261,7 @@ mod windows {
         let (mut exit_rx, _waiter_thread) = spawn_waiter(process);
 
         let mut capture = OutputCapture::new(request.capture_limit);
+        let mut decoder = Utf8StreamDecoder::new();
         let mut exit_finished = false;
         let mut exit_code: Option<u32> = None;
         let mut reader_closed = false;
@@ -249,8 +308,24 @@ mod windows {
                 }
                 chunk = reader_rx.recv(), if !reader_closed => {
                     match chunk {
-                        Some(bytes) => capture.push(&bytes),
-                        None => reader_closed = true,
+                        Some(bytes) => {
+                            capture.push(&bytes);
+                            if let Some(handler) = &request.output_handler {
+                                let text = decoder.push(&bytes);
+                                if !text.is_empty() {
+                                    handler.output_chunk(&text);
+                                }
+                            }
+                        }
+                        None => {
+                            reader_closed = true;
+                            if let Some(handler) = &request.output_handler {
+                                let text = decoder.finish();
+                                if !text.is_empty() {
+                                    handler.output_chunk(&text);
+                                }
+                            }
+                        }
                     }
                 }
                 _ = tokio::time::sleep_until(grace_future), if grace_deadline.is_some() => {
@@ -537,6 +612,26 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn incremental_decoder_handles_split_multibyte_characters() {
+            let bytes = "你好🙂ok".as_bytes();
+            let mut decoder = Utf8StreamDecoder::new();
+            let mut decoded = String::new();
+            for chunk in bytes.chunks(1) {
+                decoded.push_str(&decoder.push(chunk));
+            }
+            decoded.push_str(&decoder.finish());
+            assert_eq!(decoded, "你好🙂ok");
+        }
+
+        #[test]
+        fn incremental_decoder_replaces_invalid_bytes_and_flushes_incomplete_tail() {
+            let mut decoder = Utf8StreamDecoder::new();
+            assert_eq!(decoder.push(&[0xff]), "\u{FFFD}");
+            assert_eq!(decoder.push(&[0xe4, 0xbd]), "");
+            assert_eq!(decoder.finish(), "\u{FFFD}");
+        }
 
         #[test]
         fn quotes_arguments_per_windows_rules() {

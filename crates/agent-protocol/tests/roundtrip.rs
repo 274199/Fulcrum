@@ -106,6 +106,7 @@ fn sample_diff() -> FileDiffView {
 fn sample_events() -> Vec<HostEvent> {
     let host = HostInfo {
         version: "0.1.0".to_owned(),
+        protocol_version: PROTOCOL_VERSION,
         cwd: "C:\\work\\project".to_owned(),
         model: "test-model".to_owned(),
         context_window: 128_000,
@@ -267,6 +268,11 @@ fn sample_events() -> Vec<HostEvent> {
             },
         },
     ]
+}
+
+#[test]
+fn protocol_version_is_frozen_at_one() {
+    assert_eq!(PROTOCOL_VERSION, 1);
 }
 
 #[test]

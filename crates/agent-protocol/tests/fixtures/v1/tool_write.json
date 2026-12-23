@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "name": "tool_write",
+  "description": "Successful write tool result plus a cancelled write tool block.",
+  "commands": [],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-write-1",
+      "tool_name": "write",
+      "summary": "docs/a.md"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-write-1",
+        "tool_name": "write",
+        "status": "success",
+        "duration_ms": 4,
+        "summary": "docs/a.md",
+        "stats": {
+          "added_lines": 2,
+          "removed_lines": 0,
+          "file_count": 1,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "write",
+          "path": "docs/a.md",
+          "outcome": "created",
+          "lines": 2,
+          "preview": "# Title\n\nBody"
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-write-2",
+      "tool_name": "write",
+      "summary": "docs/b.md"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-write-2",
+        "tool_name": "write",
+        "status": "cancelled",
+        "duration_ms": 1,
+        "summary": "docs/b.md",
+        "stats": {
+          "added_lines": null,
+          "removed_lines": null,
+          "file_count": null,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "empty"
+        },
+        "error": "tool execution cancelled"
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 700,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

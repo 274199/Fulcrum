@@ -1,6 +1,6 @@
 # Fulcrum
 
-Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I8（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全与可观察性加固），TUI 尚未开始；`fulc-headless` 是临时开发客户端，不进入正式 `fulc` 命令面。
+Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I9 实现与自动化验收（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全加固、协议 v1 与夹具/TUI 交接）；真实模型手工验收仍需本地配置与 `FULCRUM_API_KEY`。TUI 尚未开始；`fulc-headless` 是临时开发客户端，不进入正式 `fulc` 命令面。
 
 ## 构建与运行
 
@@ -58,4 +58,12 @@ cargo test -p fulcrum-host --test shell          # 需要真实 Git Bash
 cargo test -p fulcrum-host --test real_model_smoke -- --ignored --nocapture  # 需要真实配置与 FULCRUM_API_KEY
 ```
 
-开发文档与当前进度见 `AGENTS.md`、`docs/plans/README.md`；产品规范见 `docs/specs/fulcrum_product_design_v0.4.md`。
+开发文档与当前进度见 `AGENTS.md`、`docs/plans/README.md`；产品规范见 `docs/specs/fulcrum_product_design_v0.4.md`；协议 v1 与 TUI 交接见 `docs/designs/0010-host-protocol-v1.md` 和 `docs/designs/0011-i9-acceptance-report.md`。
+
+## Headless 开发命令
+
+`fulc-headless` 支持普通输入（运行中作为 steer）、`/queue <text>`、`/retry`、`/new`、审批 `y`/其他取消、Ctrl+C 中断及 `quit`/EOF 退出。协议 v1 事件夹具位于 `crates/agent-protocol/tests/fixtures/v1/`，可用开发示例回放：
+
+```bash
+cargo run -p fulc --example replay_fixture -- crates/agent-protocol/tests/fixtures/v1/tool_shell.json
+```

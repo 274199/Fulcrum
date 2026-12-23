@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "name": "approval_diff_completions",
+  "description": "Destructive shell approval, file completion and diff response events.",
+  "commands": [
+    {
+      "type": "request_file_completions",
+      "request_id": "req-comp",
+      "query": "src/ma"
+    },
+    {
+      "type": "resolve_approval",
+      "approval_id": "approval-1",
+      "decision": "cancel"
+    },
+    {
+      "type": "request_diff",
+      "request_id": "diff-1",
+      "scope": "session_baseline",
+      "file": "src/main.rs"
+    }
+  ],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "file_completions_updated",
+      "request_id": "req-comp",
+      "candidates": [
+        {
+          "path": "src/mail.rs",
+          "line_range": null
+        },
+        {
+          "path": "src/main.rs",
+          "line_range": null
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-shell-1",
+      "tool_name": "shell",
+      "summary": "$ rm -rf /"
+    },
+    {
+      "type": "approval_requested",
+      "request": {
+        "approval_id": "approval-1",
+        "session_id": "session-1",
+        "turn_id": "turn-1",
+        "tool_call_id": "call-shell-1",
+        "command": "rm -rf /",
+        "reason": "recursive delete targeting a high-impact path"
+      }
+    },
+    {
+      "type": "approval_resolved",
+      "approval_id": "approval-1",
+      "decision": "cancel"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-shell-1",
+        "tool_name": "shell",
+        "status": "error",
+        "duration_ms": 2,
+        "summary": "$ rm -rf /",
+        "stats": {
+          "added_lines": null,
+          "removed_lines": null,
+          "file_count": null,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "shell",
+          "exit_code": null,
+          "output": "",
+          "timed_out": false,
+          "truncated": false,
+          "wall_time_seconds": 0.0
+        },
+        "error": "permission denied by user"
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 500,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    },
+    {
+      "type": "file_diff_ready",
+      "request_id": "diff-1",
+      "diff": {
+        "path": "src/main.rs",
+        "old_path": null,
+        "status": "modified",
+        "added_lines": 1,
+        "removed_lines": 1,
+        "binary": false,
+        "too_large": false,
+        "hunks": [
+          {
+            "header": "@@ -1,2 +1,2 @@",
+            "old_start": 1,
+            "old_lines": 2,
+            "new_start": 1,
+            "new_lines": 2,
+            "lines": [
+              {
+                "kind": "context",
+                "old_line": 1,
+                "new_line": 1,
+                "content": "fn main() {"
+              },
+              {
+                "kind": "removed",
+                "old_line": 2,
+                "new_line": null,
+                "content": "    old();"
+              },
+              {
+                "kind": "added",
+                "old_line": null,
+                "new_line": 2,
+                "content": "    new();"
+              }
+            ]
+          }
+        ],
+        "notice": null
+      }
+    },
+    {
+      "type": "file_diff_failed",
+      "request_id": "diff-2",
+      "error": {
+        "message": "no file changes",
+        "retryable": false
+      }
+    }
+  ]
+}

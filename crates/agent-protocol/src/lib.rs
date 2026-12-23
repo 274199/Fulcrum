@@ -1,10 +1,13 @@
-//! Version 0 of the command/event contract between the Fulcrum host and UI clients.
+//! Version 1 of the command/event contract between the Fulcrum host and UI clients.
 //!
 //! Types in this crate are view-oriented and intentionally free of runtime dependencies.
-//! The contract evolves until protocol v1 is frozen at the end of the backend track.
+//! Protocol v1 is frozen; incompatible changes require a new protocol version.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+
+/// Current command/event protocol version reported in [`HostInfo::protocol_version`].
+pub const PROTOCOL_VERSION: u32 = 1;
 
 macro_rules! id_type {
     ($name:ident) => {
@@ -54,6 +57,7 @@ id_type!(DiffRequestId);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostInfo {
     pub version: String,
+    pub protocol_version: u32,
     pub cwd: String,
     pub model: String,
     pub context_window: u64,

@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "name": "tool_patch",
+  "description": "Successful multi-file patch result.",
+  "commands": [],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-patch-1",
+      "tool_name": "patch",
+      "summary": "2 files"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-patch-1",
+        "tool_name": "patch",
+        "status": "success",
+        "duration_ms": 18,
+        "summary": "2 files",
+        "stats": {
+          "added_lines": 3,
+          "removed_lines": 1,
+          "file_count": 2,
+          "match_count": null,
+          "exit_code": null,
+          "truncated": false,
+          "timed_out": false
+        },
+        "body": {
+          "type": "patch",
+          "files": [
+            {
+              "path": "src/new.rs",
+              "old_path": null,
+              "operation": "added",
+              "added_lines": 2,
+              "removed_lines": 0,
+              "diff": null
+            },
+            {
+              "path": "src/main.rs",
+              "old_path": null,
+              "operation": "updated",
+              "added_lines": 1,
+              "removed_lines": 1,
+              "diff": {
+                "path": "src/main.rs",
+                "old_path": null,
+                "status": "modified",
+                "added_lines": 1,
+                "removed_lines": 1,
+                "binary": false,
+                "too_large": false,
+                "hunks": [],
+                "notice": null
+              }
+            }
+          ]
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 900,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

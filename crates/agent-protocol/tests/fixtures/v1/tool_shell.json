@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "name": "tool_shell",
+  "description": "Shell tool with streamed ToolOutput and a truncated final result.",
+  "commands": [],
+  "events": [
+    {
+      "type": "host_ready",
+      "host": {
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "cwd": "C:\\work\\project",
+        "model": "test-model",
+        "context_window": 128000
+      }
+    },
+    {
+      "type": "turn_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1"
+    },
+    {
+      "type": "assistant_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1"
+    },
+    {
+      "type": "tool_call_started",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "tool_call_id": "call-shell-1",
+      "tool_name": "shell",
+      "summary": "$ cargo test"
+    },
+    {
+      "type": "tool_output",
+      "tool_call_id": "call-shell-1",
+      "chunk": "running 12 tests\n"
+    },
+    {
+      "type": "tool_output",
+      "tool_call_id": "call-shell-1",
+      "chunk": "test result: ok. 12 passed\n"
+    },
+    {
+      "type": "tool_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "result": {
+        "tool_call_id": "call-shell-1",
+        "tool_name": "shell",
+        "status": "success",
+        "duration_ms": 410,
+        "summary": "$ cargo test",
+        "stats": {
+          "added_lines": null,
+          "removed_lines": null,
+          "file_count": null,
+          "match_count": null,
+          "exit_code": 0,
+          "truncated": true,
+          "timed_out": false
+        },
+        "body": {
+          "type": "shell",
+          "exit_code": 0,
+          "output": "running 12 tests\ntest result: ok. 12 passed\n",
+          "timed_out": false,
+          "truncated": true,
+          "wall_time_seconds": 0.41
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "assistant_finished",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "message_id": "turn-1-m1",
+      "reason": "completed",
+      "duration_ms": 1100,
+      "tokens_per_second": null
+    },
+    {
+      "type": "completed",
+      "session_id": "session-1",
+      "turn_id": "turn-1",
+      "status": "completed"
+    }
+  ]
+}

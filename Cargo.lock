@@ -263,6 +263,7 @@ dependencies = [
  "anyhow",
  "directories",
  "fulcrum-host",
+ "serde_json",
  "tempfile",
  "thiserror",
  "tokio",

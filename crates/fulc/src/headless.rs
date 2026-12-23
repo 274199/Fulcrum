@@ -11,6 +11,7 @@ use fulcrum_host::config::{Config, LoadOptions, LoadedConfig};
 use fulcrum_host::host::{HostHandle, HostSettings, spawn_host};
 use fulcrum_host::model::{ModelClient, ModelClientOptions};
 use fulcrum_host::tools::discover_git_bash;
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -129,6 +130,7 @@ struct HeadlessState {
     stdin_closed: bool,
     next_request: u64,
     line_open: bool,
+    streamed_tools: HashSet<agent_protocol::ToolCallId>,
 }
 
 impl HeadlessState {
@@ -140,6 +142,7 @@ impl HeadlessState {
             stdin_closed: false,
             next_request: 0,
             line_open: false,
+            streamed_tools: HashSet::new(),
         }
     }
 
@@ -179,12 +182,6 @@ async fn handle_line(line: &str, state: &mut HeadlessState, host: &HostHandle) -
         return Ok(());
     }
 
-    if state.turn_active {
-        state.ensure_line_break();
-        emit_line("[busy] A turn is running. Use Ctrl+C to interrupt it.");
-        return Ok(());
-    }
-
     if trimmed.is_empty() {
         return Ok(());
     }
@@ -199,6 +196,45 @@ async fn handle_line(line: &str, state: &mut HeadlessState, host: &HostHandle) -
             .await
             .context("failed to send shutdown")?;
         return Ok(());
+    }
+
+    if trimmed.eq_ignore_ascii_case("/retry") {
+        let request_id = state.next_request_id();
+        host.send(HostCommand::Retry {
+            request_id,
+            turn_id: None,
+        })
+        .await
+        .context("failed to send retry")?;
+        return Ok(());
+    }
+
+    if trimmed.eq_ignore_ascii_case("/new") {
+        let request_id = state.next_request_id();
+        host.send(HostCommand::NewSession { request_id })
+            .await
+            .context("failed to send new session")?;
+        return Ok(());
+    }
+
+    if let Some(rest) = trimmed.strip_prefix("/queue") {
+        if rest.is_empty() || rest.chars().next().is_some_and(char::is_whitespace) {
+            let text = rest.trim_start();
+            if text.is_empty() {
+                state.ensure_line_break();
+                emit_line("[queue] usage: /queue <text>");
+                return Ok(());
+            }
+            let request_id = state.next_request_id();
+            host.send(HostCommand::SubmitInput {
+                request_id,
+                text: text.to_owned(),
+                mode: SubmitMode::Queue,
+            })
+            .await
+            .context("failed to queue input")?;
+            return Ok(());
+        }
     }
 
     let request_id = state.next_request_id();
@@ -258,8 +294,13 @@ fn render_event(event: HostEvent, state: &mut HeadlessState) {
             state.ensure_line_break();
             emit_line(&format!("[tool] {}: {summary}", tool_name_label(tool_name)));
         }
-        HostEvent::ToolOutput { chunk, .. } => {
+        HostEvent::ToolOutput {
+            tool_call_id,
+            chunk,
+            ..
+        } => {
             if !chunk.is_empty() {
+                state.streamed_tools.insert(tool_call_id);
                 emit_stdout(&chunk);
                 state.line_open = !chunk.ends_with('\n');
             }
@@ -292,9 +333,11 @@ fn render_event(event: HostEvent, state: &mut HeadlessState) {
             emit_line(&line);
 
             if result.tool_name == ToolName::Shell {
-                // ToolOutput streaming is not wired yet; show captured output once the tool
-                // finishes so the developer still sees command results.
-                if let ToolResultBody::Shell { output, .. } = &result.body {
+                // ToolOutput normally streams the output; fall back to the final body only when
+                // no live chunk reached this client (for example under backpressure).
+                if !state.streamed_tools.remove(&result.tool_call_id)
+                    && let ToolResultBody::Shell { output, .. } = &result.body
+                {
                     emit_tool_preview(output);
                 }
             } else if result.status == ToolRunStatus::Success {
@@ -440,6 +483,7 @@ fn error_category_label(category: ErrorCategory) -> &'static str {
 fn print_ready(info: &agent_protocol::HostInfo, loaded: &LoadedConfig) {
     emit_line("host_ready");
     emit_line(&format!("  version: {}", info.version));
+    emit_line(&format!("  protocol_version: {}", info.protocol_version));
     emit_line(&format!("  model: {}", info.model));
     emit_line(&format!("  context_window: {}", info.context_window));
     emit_line(&format!("  cwd: {}", info.cwd));
@@ -452,7 +496,12 @@ fn print_ready(info: &agent_protocol::HostInfo, loaded: &LoadedConfig) {
     emit_line(
         "Headless developer client (temporary; replaced by the TUI). Type a prompt and press Enter.",
     );
-    emit_line("Commands: 'quit' or EOF exits; Ctrl+C interrupts a running turn.");
+    emit_line(
+        "Commands: /retry replays the last user turn; /queue <text> queues input; /new resets the session; quit or EOF exits.",
+    );
+    emit_line(
+        "While a turn is running, normal input steers it; Ctrl+C interrupts the current turn.",
+    );
     emit_line(
         "Note: destructive shell commands ask for 'y' confirmation; any other answer cancels.",
     );

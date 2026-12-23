@@ -1,6 +1,6 @@
 # Fulcrum
 
-Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I9 实现、自动化验收与真实模型手工验收（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全加固、协议 v1 与夹具/TUI 交接）。TUI 尚未开始；`fulc-headless` 是临时开发客户端，不进入正式 `fulc` 命令面。
+Fulcrum 是一个用 Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。当前后端已完成 I0–I9 实现、自动化验收与真实模型手工验收（模型客户端、7 个工具、Shell Runtime、Agent Loop、控制语义、File Tracker/Diff、安全加固、协议 v1 与夹具/TUI 交接）。TUI 已启动并完成 T0（契约消费与测试骨架）；`fulc-headless` 是临时开发客户端，不进入正式 `fulc` 命令面。
 
 ## 构建与运行
 

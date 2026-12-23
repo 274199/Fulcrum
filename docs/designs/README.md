@@ -22,4 +22,5 @@
 | [0008](0008-file-tracker-and-diff.md) | File Tracker 与 Diff 服务 | 已接受（accepted） | `fulcrum-host::tracker`、`fulcrum-host::host` | 2026-12-22 |
 | [0009](0009-security-observability-and-startup-hardening.md) | 安全、可观察性与启动加固 | 已接受（accepted） | `fulc::logging`、`fulcrum-host::{redact,host}` | 2026-12-22 |
 | [0010](0010-host-protocol-v1.md) | Host 命令/事件契约 v1 | 已接受（accepted） | `agent-protocol`、Host、Headless、TUI 交接 | 2026-12-22 |
-| [0011](0011-i9-acceptance-report.md) | I9 验收与 TUI 交接记录 | 已接受（accepted） | I9 验收证据、待办真实模型验收、TUI 交接清单 | 2026-12-22 |
+| [0011](0011-i9-acceptance-report.md) | I9 验收与 TUI 交接记录 | 已接受（accepted） | I9 验收证据、真实模型验收、TUI 交接清单 | 2026-12-23 |
+| [0012](0012-agent-tui-t0-contract-and-test-skeleton.md) | agent-tui T0 契约消费与测试骨架 | 已接受（accepted） | `agent-tui` 模块边界、状态归约、脚本化驱动与快照 | 2026-12-23 |

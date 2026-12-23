@@ -1,0 +1,10 @@
+Fulcrum 0.1.0 · protocol v1
+model: test-model · context window: 128000
+cwd: C:\work\project
+screen: session
+turn: idle · last completion: completed
+context: 42000 tokens (33.0% used) · 40000 cached · $0.12
+queue: 0 · todos: 2 · files: 0 · completions: 0 · diffs: 0
+transcript: 2
+user: plan the change
+assistant[completed]: Hello world (1200 ms · 80.0 tok/s)

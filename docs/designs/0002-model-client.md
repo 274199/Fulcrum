@@ -3,7 +3,7 @@
 > 性质：技术方案（design）  
 > 状态：已接受（accepted）  
 > 编号：0002  
-> 最后更新：2026-12-20  
+> 最后更新：2026-12-23  
 > 关联：[产品设计文档 §6.1、§6.3](../specs/fulcrum_product_design_v0.4.md)、[ADR-0004 Workspace 分层](../decisions/0004-workspace-crate-boundaries.md)、[后端开发计划](../plans/backend/backend-development-plan.md)
 
 本文档记录 I1 落地的模型传输层设计。该层只负责发送 Chat Completions 请求、解析 SSE 与组装流式响应；不持有会话历史、不执行工具、不实现 Turn 状态机。
@@ -89,7 +89,7 @@
 | `429` 重试耗尽 | `RateLimit { status, message }` | `rate_limit` |
 | 其他 `4xx` | `Request { status, message }` | `protocol`（请求错误） |
 | `5xx` 重试耗尽 | `Server { status, message }` | `internal`（服务端失败） |
-| 错误码/类型为 `context_length_exceeded` 或消息命中已知最大上下文提示 | `ContextLengthExceeded { message }` | `context_length_exceeded` |
+| 错误码/类型为 `context_length_exceeded` 或消息命中已知最大上下文提示（如 `Input exceeds the context limit`） | `ContextLengthExceeded { message }` | `context_length_exceeded` |
 | 连接失败、超时、流中断 | `Network(String)` | `network` |
 | JSON/chunk/SSE 格式错误 | `Protocol(String)` | `protocol` |
 | 取消令牌触发 | `Cancelled` | 不作为错误展示；由 Turn 取消路径处理 |

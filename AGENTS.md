@@ -1,6 +1,6 @@
 # AGENTS.md — Fulcrum
 
-Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。workspace 分为 `agent-protocol`（共享命令/事件契约）、`fulcrum-host`（全部 Host 后端）和 `fulc`（组合根与 `fulc-headless` 开发入口）；`crates/agent-tui` 在 TUI 阶段加入（ADR-0004）。后端 I0–I9 实现、自动化验收与协议 v1/TUI 交接已完成；真实模型手工验收待本地配置与 `FULCRUM_API_KEY` 后执行。其余进度见 `docs/plans/README.md`。
+Fulcrum：Rust 实现的极简 AI Code Agent，目标平台为 Windows 10/11 x64 + Windows Terminal + Git Bash。workspace 分为 `agent-protocol`（共享命令/事件契约）、`fulcrum-host`（全部 Host 后端）和 `fulc`（组合根与 `fulc-headless` 开发入口）；`crates/agent-tui` 在 TUI 阶段加入（ADR-0004）。后端 I0–I9 实现、自动化验收、真实模型手工验收与协议 v1/TUI 交接已完成。其余进度见 `docs/plans/README.md`。
 
 ## 事实源
 

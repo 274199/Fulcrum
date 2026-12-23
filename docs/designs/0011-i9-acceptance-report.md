@@ -3,15 +3,15 @@
 > 性质：技术方案（design）  
 > 状态：已接受（accepted）  
 > 编号：0011  
-> 最后更新：2026-12-22  
-> 关联：[Host 命令/事件契约 v1](0010-host-protocol-v1.md)、[后端开发计划](../plans/backend/backend-development-plan.md)
+> 最后更新：2026-12-23  
+> 关联：[Host 命令/事件契约 v1](0010-host-protocol-v1.md)、[Model Client 与 SSE](0002-model-client.md)、[后端开发计划](../plans/backend/backend-development-plan.md)
 
 ## 1. 环境
 
-- 日期：2026-12-22
+- 自动化验收日期：2026-12-22；真实模型手工验收日期：2026-12-23
 - 平台：Windows x64，真实 Git Bash 可用
 - 工具链：rustc / cargo 1.97.1
-- 真实模型：本机未设置 `FULCRUM_API_KEY`，也没有可用的 `FULCRUM_REAL_CONFIG` / 项目配置，因此真实模型手工验收未执行（见 §4）。
+- 真实模型：`deepseek-v4.1-flash-1214`（本地 `config.toml` + `FULCRUM_API_KEY`）；真实模型连接冒烟与 §4 的 7 项手工场景均已通过。
 
 ## 2. 自动化验收结果
 
@@ -35,7 +35,9 @@ I9 新增/扩展覆盖：
   - Headless `/retry` 失败后重放且不重复追加用户消息的端到端测试；
   - 既有启动、审批、日志脱敏、EOF/quit 测试继续通过。
 
-运行 `cargo test -p fulcrum-host --test real_model_smoke -- --ignored --nocapture` 在缺少配置/密钥时按预期失败于配置加载；未产生或泄漏任何密钥。
+真实模型冒烟：`cargo test -p fulcrum-host --test real_model_smoke -- --ignored --nocapture` 通过（`FULCRUM_REAL_CONFIG` 指向本地 `config.toml`，模型返回 `pong`、`stop` 与真实 Usage）。
+
+真实模型验收中发现并修复：模型接口返回的上下文超限消息为 `Input exceeds the context limit (1048568 tokens)`，原分类逻辑只识别 `context_length_exceeded` / `maximum context length` / `context length exceeded`，导致被归为 `protocol` 而不是 `context_length_exceeded`。已在 `model::client::is_context_length_exceeded` 增加 `context limit` 与 `exceeds the context` 匹配并补充单测，重跑场景 6 得到正确的 `context_length_exceeded` 提示。
 
 ## 3. 已完成的真实模型替身场景
 
@@ -47,27 +49,28 @@ I9 新增/扩展覆盖：
 - 上下文超限、鉴权失败、工具错误继续、最大迭代；
 - Diff 与文件变化刷新。
 
-## 4. 待执行的本地真实模型验收
+## 4. 本地真实模型验收结果（2026-12-23 完成）
 
-待本地提供配置与 `FULCRUM_API_KEY` 后，在 Fulcrum 的临时克隆中执行：
+在 Fulcrum 临时克隆（`config.toml` + 本机 `FULCRUM_API_KEY`）中通过 `fulc-headless` 执行全部 7 项，均通过：
 
-1. 新功能开发（涉及读代码、修改、运行检查、最终答复）；
-2. Bug 修复与失败测试定位；
-3. 小范围重构；
-4. 长命令与大输出，随后取消并 `/retry`；
-5. 破坏性 `shell` 命令拒绝，确认未执行；
-6. 上下文超限提示与 `/new`；
-7. 全程检查输出与日志不含 API Key。
+1. **新功能开发**：读取 `agent-protocol` 代码，在 `src/lib.rs` 新增 `add_i32`、补充测试，运行 `cargo test -p agent-protocol`、`fmt` 与 `clippy` 后给出中文汇报。
+2. **Bug 修复与失败测试定位**：在独立小 crate 中运行失败的 `factorial(0)` 测试，定位基例返回 0 的 bug，修复后测试通过并说明根因。
+3. **小范围重构**：抽出私有平方和辅助函数，保留公开 API 与测试，测试、`fmt`、`clippy` 通过。
+4. **长命令与大输出、取消与 `/retry`**：执行输出 50000 行并 `sleep 5` 的 shell 命令；Ctrl+C 后收到 `[turn] cancelled` 与 `[completed: cancelled]`；`/retry` 重放同一 Turn 后完成，输出被截断为上限但保留末尾 `line-50000`。
+5. **破坏性 shell 拒绝**：`rm -rf .` 触发 `ApprovalRequested`，输入 `n` 后 `[approval] cancelled`、工具返回 `permission denied by user`，哨兵文件仍在，Turn 继续并完成。
+6. **上下文超限提示与 `/new`**：发送约 120 万 token 输入触发 `[error:context_length_exceeded] 上下文已满，请新建会话或缩小任务范围` 与 `[completed: failed]`；`/new` 后新会话上下文从 2.4% 重新开始并成功回复 `pong`。（首次执行暴露了 §2 所述分类问题，修复后复测通过。）
+7. **密钥泄漏检查**：扫描 7 份 headless 输出与 `%LOCALAPPDATA%\fulcrum\fulcrum.log`，并按字面量扫描临时克隆文件，API Key 命中数为 0。
 
-建议命令：
+复现命令：
 
 ```powershell
 $env:FULCRUM_API_KEY = "<local key>"
 cargo run -p fulc --bin fulc-headless -- --cwd <temp-clone>
+$env:FULCRUM_REAL_CONFIG = (Resolve-Path config.toml).Path
 cargo test -p fulcrum-host --test real_model_smoke -- --ignored --nocapture
 ```
 
-在真实模型验收完成前，不宣称产品文档阶段一/阶段四的真实模型手工验收已经通过。
+产品文档阶段一/阶段四的真实模型手工验收以本节证据为准。
 
 ## 5. TUI 交接清单
 

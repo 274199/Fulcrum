@@ -500,6 +500,8 @@ fn is_context_length_exceeded(info: &ApiErrorInfo) -> bool {
         lower.contains("context_length_exceeded")
             || lower.contains("maximum context length")
             || lower.contains("context length exceeded")
+            || lower.contains("context limit")
+            || lower.contains("exceeds the context")
     })
 }
 
@@ -588,6 +590,14 @@ mod tests {
     #[test]
     fn classifies_context_length_errors() {
         let body = br#"{"error":{"message":"too long","code":"context_length_exceeded"}}"#;
+        let (message, info) = summarize_error_body(StatusCode::BAD_REQUEST, body, &key());
+        let error = classify_status(StatusCode::BAD_REQUEST, message, info.as_ref());
+        assert!(matches!(error, ModelError::ContextLengthExceeded { .. }));
+    }
+
+    #[test]
+    fn classify_context_limit_message_variants() {
+        let body = br#"{"error":{"message":"Input exceeds the context limit (1048568 tokens). Please shorten the input.","code":"InvalidParameter"}}"#;
         let (message, info) = summarize_error_body(StatusCode::BAD_REQUEST, body, &key());
         let error = classify_status(StatusCode::BAD_REQUEST, message, info.as_ref());
         assert!(matches!(error, ModelError::ContextLengthExceeded { .. }));

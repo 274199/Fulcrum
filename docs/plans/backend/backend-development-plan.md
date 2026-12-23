@@ -17,7 +17,7 @@
 - 取消、超时、断流、工具失败、审批拒绝、上下文超限等异常路径不破坏历史、不残留进程、不损坏终端之外的外部状态。
 - 协议 v1、事件夹具和交接文档可让 TUI 阶段直接接入。
 
-**当前状态：** I0–I9 实现与自动化验收已完成（I9 于 2026-12-22 完成代码、协议 v1、夹具与 TUI 交接；真实模型手工验收待本地配置与 `FULCRUM_API_KEY` 后执行）。后端已具备文件日志（5 MiB × 3 滚动）、日志/错误脱敏、启动预检与异常路径加固、无沙箱安全边界 README 与配置示例；7 个工具、控制语义、File Tracker/Diff、`ToolOutput` 流式事件、`RequestFileCompletions`、Host 侧 Todo 提取与协议 v1 已落地。验收记录见 `docs/designs/0011-i9-acceptance-report.md`。
+**当前状态：** I0–I9 实现、自动化验收与真实模型手工验收均已完成（I9 于 2026-12-22 完成代码、协议 v1、夹具与 TUI 交接；2026-12-23 完成 7 项真实模型手工验收并修复上下文超限错误分类）。后端已具备文件日志（5 MiB × 3 滚动）、日志/错误脱敏、启动预检与异常路径加固、无沙箱安全边界 README 与配置示例；7 个工具、控制语义、File Tracker/Diff、`ToolOutput` 流式事件、`RequestFileCompletions`、Host 侧 Todo 提取与协议 v1 已落地。验收记录见 `docs/designs/0011-i9-acceptance-report.md`。
 
 ## 2. 总体策略
 
@@ -104,4 +104,5 @@
 | 2026-12-22 | I6 完成 | 修复 steer inbox 默认关闭导致 steer 退化为排队的问题；补齐队列/取消/失败/Shutdown/NewSession/Retry/审批取消竞态与 Footer 数据测试；`docs/designs/0007-host-control-semantics.md` 定稿为 accepted |
 | 2026-12-22 | I7 完成 | 新增 `fulcrum-host::tracker`：Git 临时 index/隔离对象基线、非 Git 元数据快照与哈希确认、过滤/二进制/大文件摘要、结构化 Diff；Host 接入 200ms 防抖刷新、`FileChangesUpdated`、`RequestDiff` 与 NewSession 重置；设计与验证见 `docs/designs/0008-file-tracker-and-diff.md` |
 | 2026-12-22 | I8 完成 | 新增 `fulc::logging` 文件日志与 5 MiB × 3 滚动、日志边界脱敏与全路径脱敏测试；Host 对 tracker/基线失败发送明确错误且保持响应；补充写入失败与重复取消压力测试；新增根目录 `README.md` 安全边界声明与 `config.example.toml` 注释；设计与验证见 `docs/designs/0009-security-observability-and-startup-hardening.md` |
-| 2026-12-22 | I9 实现与自动化验收完成（真实模型手工验收待执行） | 冻结协议 v1（`PROTOCOL_VERSION`/`HostInfo.protocol_version`）；实现 shell `ToolOutput` 流式转发、`RequestFileCompletions` 文件补全、Host 侧 Todo 解析与 `TodoUpdated`；Headless 增加 `/retry`、`/queue`、`/new` 与运行中 steer；新增 11 个 v1 事件夹具、夹具校验与回放示例；新增七工具端到端 Mock 场景与真实 Git Bash 回归；见 `docs/decisions/0005-todo-extraction-owned-by-host.md`、`docs/designs/0010-host-protocol-v1.md`、`docs/designs/0011-i9-acceptance-report.md` |
+| 2026-12-22 | I9 实现与自动化验收完成 | 冻结协议 v1（`PROTOCOL_VERSION`/`HostInfo.protocol_version`）；实现 shell `ToolOutput` 流式转发、`RequestFileCompletions` 文件补全、Host 侧 Todo 解析与 `TodoUpdated`；Headless 增加 `/retry`、`/queue`、`/new` 与运行中 steer；新增 11 个 v1 事件夹具、夹具校验与回放示例；新增七工具端到端 Mock 场景与真实 Git Bash 回归；见 `docs/decisions/0005-todo-extraction-owned-by-host.md`、`docs/designs/0010-host-protocol-v1.md`、`docs/designs/0011-i9-acceptance-report.md` |
+| 2026-12-23 | I9 真实模型手工验收完成 | 真实模型连接冒烟与 7 项手工场景（功能开发、Bug 修复、重构、长命令取消/`/retry`、破坏性命令拒绝、上下文超限/`/new`、密钥泄漏检查）通过；修复 Ark `Input exceeds the context limit` 错误被误分类为 `protocol` 的问题，补充单测；验收证据更新到 `docs/designs/0011-i9-acceptance-report.md` |
